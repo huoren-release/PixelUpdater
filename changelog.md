@@ -1,3 +1,7 @@
+### 2026-11-28 v0.210.21-5-g8cf15bc-release
+
+修复：语言设置不生效。v0.210.22 里语言是通过系统 per-app locale API（`LocaleManager.setApplicationLocales`）切换的，而本应用是以 Magisk 模块装进 `/system/priv-app` 的特权系统应用，这个调用在这种安装形态下会被系统静默忽略，导致「设置里选了简体中文、界面仍是英文」。0.210.23 改为直接覆盖资源上下文：在 Application 与设置 Activity 的 `attachBaseContext` 里用所选语言重建 Configuration，不再依赖系统服务；切换语言后立即 `recreate()` 让新资源当场生效，后台服务构建的通知也走同一套上下文。 新增：`AppLocale` 会在日志里输出 `Overriding the context locale with '...'`，便于日后用「创建设置→调试→支持文件」定位。 其他：`pref_*` 语言项持久化到 SharedPreferences，默认 `zh-CN`，可选 跟随系统 / 简体中文 / English；跟随系统即清空覆盖、回到系统语言。
+
 ### 2026-11-28 v0.210.22-release
 
 新增：应用内语言选择。系统设置里的 per-app 语言入口在部分机型/系统上不出现，因此把语言选择做进应用内：设置 → 通用 → 语言，可选 跟随系统 / 简体中文 / English，默认简体中文（装完直接是中文）。实现走系统原生的 per-app locale API（`LocaleManager.setApplicationLocales`），选择结果跨重启保持，通知文案也随之切换。 修复：中英混合文案。此前本地 OTA 相关的 7 条文案被直接写成中文塞进 `values/strings.xml`，导致英文界面里冒出中文；现已改为英文原文并补进 `values-zh-rCN`，另补齐 `pref_disable_pinning_network_id_*` 两条中文翻译，以及 `values-zh-rCN/arrays.xml` 的语言选择数组。 说明：vbmeta 未做任何改动；此前「Magisk 设置与当前系统不同 / 需要 Root 才能检测 Vbmeta 状态」的提示源于 App 未拿到 root，与本次改动无关。
