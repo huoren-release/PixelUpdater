@@ -245,7 +245,7 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
         prefCreateSupportFile = findPreference(Preferences.PREF_CREATE_SUPPORT_FILE)!!
         prefCreateSupportFile.onPreferenceClickListener = this
 
-        prefLanguage = findPreference(Preferences.PREF_LANGUAGE) as ListPreference
+        prefLanguage = findPreference<ListPreference>(Preferences.PREF_LANGUAGE)!!
         prefLanguage.onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, newValue ->
             AppLocale.apply(requireContext(), newValue as String)
             true

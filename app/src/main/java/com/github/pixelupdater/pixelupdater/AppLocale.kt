@@ -38,7 +38,7 @@ object AppLocale {
         val manager = context.getSystemService(LocaleManager::class.java) ?: return
         val desired = localesFor(sanitize(value))
 
-        if (manager.applicationLocales.toLanguageTags() == desired.toLanguageTags()) {
+        if (sameLocales(manager.applicationLocales, desired)) {
             return
         }
 
@@ -49,6 +49,15 @@ object AppLocale {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to set app locales", e)
         }
+    }
+
+    private fun sameLocales(current: LocaleList, desired: LocaleList): Boolean {
+        if (current.isEmpty || desired.isEmpty) {
+            return current.isEmpty && desired.isEmpty
+        }
+        val a = current[0]
+        val b = desired[0]
+        return a.language == b.language && (b.country.isEmpty() || a.country == b.country)
     }
 
     /** Applies the stored preference, which defaults to Simplified Chinese. */
