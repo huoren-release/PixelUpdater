@@ -20,6 +20,7 @@ import android.os.ParcelFileDescriptor
 import android.ota.OtaPackageMetadata.OtaMetadata
 import android.util.Log
 import com.github.pixelupdater.pixelupdater.BuildConfig
+import com.github.pixelupdater.pixelupdater.LogLocation
 import com.github.pixelupdater.pixelupdater.Preferences
 import com.github.pixelupdater.pixelupdater.extension.toSingleLineString
 import com.github.pixelupdater.pixelupdater.wrapper.ServiceManagerProxy
@@ -89,7 +90,7 @@ class UpdaterThread(
     // NOTE: This is not implemented.
     private val authorization: String? = null
 
-    private lateinit var logcatProcess: Process
+    private var logcatProcess: Process? = null
 
     // If we crash and restart while paused, the user will need to pause and unpause to resume
     // because update_engine does not report the pause state.
@@ -1561,7 +1562,11 @@ class UpdaterThread(
         ).exec()
 
         val output = result.out.joinToString("\n")
-        File(context.getExternalFilesDir(null), "magisk.log").writeText(output)
+        try {
+            LogLocation.file(context, "magisk.log").writeText(output)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to write magisk.log", e)
+        }
 
         // Log detailed results for debugging
         Log.d(TAG, "Magisk install exit code: ${result.code}")
@@ -1616,22 +1621,30 @@ class UpdaterThread(
     }
 
     private fun startLogcat() {
-        assert(!this::logcatProcess.isInitialized) { "logcat already started" }
+        // Log output is diagnostics only. If logcat cannot be started (e.g. the
+        // external app directory is owned by a different UID when this is
+        // installed as a privileged system app), continue without a log file
+        // instead of aborting the update.
+        logcatProcess = try {
+            Log.d(TAG, "Starting log file (${BuildConfig.VERSION_NAME})")
 
-        Log.d(TAG, "Starting log file (${BuildConfig.VERSION_NAME})")
+            val logcatFile = LogLocation.file(context, "${action.name.lowercase()}.log")
 
-        val logcatFile = File(context.getExternalFilesDir(null),
-            "${action.name.lowercase()}.log")
-        logcatProcess = ProcessBuilder("logcat", "*:V")
-            // This is better than -f because the logcat implementation calls fflush() when the
-            // output stream is stdout.
-            .redirectOutput(logcatFile)
-            .redirectErrorStream(true)
-            .start()
+            ProcessBuilder("logcat", "*:V")
+                // This is better than -f because the logcat implementation calls fflush() when the
+                // output stream is stdout.
+                .redirectOutput(logcatFile)
+                .redirectErrorStream(true)
+                .start()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to start logcat, continuing without a log file", e)
+            null
+        }
     }
 
     private fun stopLogcat() {
-        assert(this::logcatProcess.isInitialized) { "logcat not started" }
+        val process = logcatProcess ?: return
+        logcatProcess = null
 
         try {
             Log.d(TAG, "Stopping log file")
@@ -1640,9 +1653,9 @@ class UpdaterThread(
             // handling to flush buffers when interrupted.
             sleep(1000)
 
-            logcatProcess.destroy()
+            process.destroy()
         } finally {
-            logcatProcess.waitFor()
+            process.waitFor()
         }
     }
 
@@ -2064,7 +2077,7 @@ class UpdaterThread(
             // https://android.googlesource.com/platform/external/avb/+/refs/tags/android-12.0.0_r12/libavb/avb_vbmeta_image.h#126
             val magicResult = Shell.cmd("dd if=$vbmeta bs=1 count=4 status=none").exec()
             if (!magicResult.isSuccess || magicResult.out.isEmpty()) {
-                Log.e(TAG, "Failed to get magic")
+                Log.e(TAG, "Failed to get magic from $vbmeta: ${magicResult.out}")
                 return false
             }
             return magicResult.out[0] == VBMETA_MAGIC

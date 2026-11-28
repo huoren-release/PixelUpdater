@@ -97,6 +97,7 @@
     <string name="pref_create_support_file_desc">Create a ZIP file with logs and system information for troubleshooting</string>
     <string name="toast_support_file_success">Support file created successfully at %s</string>
     <string name="toast_support_file_failure">Failed to create support file: %s</string>
+    <string name="toast_log_dir_internal">Logs are stored in app-private storage and cannot be opened from a file manager: %s</string>
     <string name="dialog_support_file_title">Create support file</string>
     <string name="dialog_support_file_processing">Creating support file...</string>
 

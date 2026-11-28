@@ -24,6 +24,20 @@
 - 跳过缺失的 dm-verity care map：Android 17 Q3+ 的 OTA 包不再包含 care_map.pb
 - 发布构建使用本地 keystore 自动签名
 
+## 修复：日志写入失败导致更新线程崩溃
+
+以特权系统应用（`/system/priv-app/PixelUpdater`）安装时，`getExternalFilesDir()`
+返回的 `/storage/emulated/0/Android/data/…/files` 可能属于其他 UID，在其中打开文件会
+`EACCES`。此前 `ProcessBuilder("logcat").redirectOutput(log)` 直接抛
+`IOException: Cannot run program "logcat": … open failed: EACCES`，整个更新线程随之崩溃。
+
+- 新增 `LogLocation`：先探测外部目录可写（创建并删除探针文件），不可写时退到应用内部
+  `filesDir/logs`；写入点（`check/install/…​.log`、`magisk.log`、`crash.log`、支持包 logcat）统一走它
+- 日志只是诊断信息：`logcat` 启动失败改为记录警告并继续更新，不再中断流程
+- 崩溃处理器写 `crash.log` 失败不再影响原始异常上报
+- "打开日志目录"在退到内部存储时改为提示实际路径，不再 `getExternalFilesDir(null)!!` 空断言
+- `Failed to get magic` 日志补充失败设备路径与命令输出
+
 ## 试图修复：OTA 后自动修补 Magisk（尚未在真机完整验证）
 
 原实现在系统更新安装后修补对侧槽位 boot 镜像时，存在"报告成功但重启后无 root"的静默失败：

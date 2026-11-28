@@ -34,7 +34,7 @@ class MainApplication : Application() {
 
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
-                val logcatFile = File(getExternalFilesDir(null), "crash.log")
+                val logcatFile = LogLocation.file(this, "crash.log")
 
                 Log.e(TAG, "Saving logcat to $logcatFile due to uncaught exception in $t", e)
 
@@ -43,6 +43,9 @@ class MainApplication : Application() {
                     .redirectErrorStream(true)
                     .start()
                     .waitFor()
+            } catch (t2: Throwable) {
+                // Never let saving the crash log hide the original crash.
+                Log.e(TAG, "Failed to save crash log", t2)
             } finally {
                 oldCrashHandler?.uncaughtException(t, e)
             }

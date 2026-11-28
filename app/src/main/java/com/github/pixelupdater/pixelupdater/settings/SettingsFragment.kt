@@ -44,6 +44,7 @@ import androidx.preference.get
 import androidx.preference.size
 import androidx.recyclerview.widget.RecyclerView
 import com.github.pixelupdater.pixelupdater.BuildConfig
+import com.github.pixelupdater.pixelupdater.LogLocation
 import com.github.pixelupdater.pixelupdater.Notifications
 import com.github.pixelupdater.pixelupdater.Permissions
 import com.github.pixelupdater.pixelupdater.Preferences
@@ -581,9 +582,20 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
                 return true
             }
             prefOpenLogDir -> {
+                val logDir = LogLocation.directory(requireContext())
                 val externalDir = Environment.getExternalStorageDirectory()
-                val filesDir = requireContext().getExternalFilesDir(null)!!
-                val relPath = filesDir.relativeTo(externalDir)
+
+                // Only the external app directory can be opened via DocumentsUI.
+                if (!logDir.startsWith(externalDir)) {
+                    Toast.makeText(
+                        requireContext(),
+                        getString(R.string.toast_log_dir_internal, logDir.absolutePath),
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return true
+                }
+
+                val relPath = logDir.relativeTo(externalDir)
                 val uri = DocumentsContract.buildDocumentUri(
                     DOCUMENTSUI_AUTHORITY, "primary:$relPath")
                 val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -745,7 +757,7 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
         // Use a coroutine to perform the file operations off the main thread
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val filesDir = requireContext().getExternalFilesDir(null)!!
+                val filesDir = LogLocation.directory(requireContext())
                 val logcatFile = File(filesDir, "logcat.log")
 
                 // Get PIDs for update_engine and pixelupdater

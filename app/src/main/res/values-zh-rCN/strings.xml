@@ -96,6 +96,7 @@
     <string name="pref_create_support_file_desc">创建包含日志和系统信息的 ZIP 文件用于故障排除。</string>
     <string name="toast_support_file_success">成功创建支持文件: %s</string>
     <string name="toast_support_file_failure">无法创建支持文件: %s</string>
+    <string name="toast_log_dir_internal">日志存放在应用私有目录，无法用文件管理器打开：%s</string>
     <string name="dialog_support_file_title">创建支持文件</string>
     <string name="dialog_support_file_processing">创建支持文件...</string>
 
