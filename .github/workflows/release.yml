@@ -1,12 +1,9 @@
 name: Build-Release
 
 on:
-  push:
-    # Uncomment to test against a branch
-    #branches:
-    #  - ci
-    tags:
-      - 'v*'
+  # Releases are built and published manually from the build machine (the CI
+  # keystore is a different one), so a tag push must not build or create a
+  # release. Keep this workflow dispatch-only.
   workflow_dispatch:
     inputs:
       create_release:
