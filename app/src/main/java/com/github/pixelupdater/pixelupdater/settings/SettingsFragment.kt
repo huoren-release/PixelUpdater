@@ -247,7 +247,16 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
 
         prefLanguage = findPreference<ListPreference>(Preferences.PREF_LANGUAGE)!!
         prefLanguage.onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, newValue ->
-            AppLocale.apply(requireContext(), newValue as String)
+            val value = AppLocale.sanitize(newValue as? String)
+
+            // Persist first: the activity is recreated below and reads it back.
+            prefs.language = value
+            AppLocale.apply(requireContext(), value)
+
+            // The language is applied through the activity's base context, so a
+            // recreation is what actually swaps the resources.
+            view?.post { activity?.recreate() }
+
             true
         }
 

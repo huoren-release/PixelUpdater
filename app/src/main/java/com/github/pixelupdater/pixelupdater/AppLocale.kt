@@ -8,8 +8,10 @@ package com.github.pixelupdater.pixelupdater
 
 import android.app.LocaleManager
 import android.content.Context
+import android.content.res.Configuration
 import android.os.LocaleList
 import android.util.Log
+import java.util.Locale
 
 /**
  * Per-app language handling. The app ships with en, ru, uk and zh-rCN, but the
@@ -58,6 +60,34 @@ object AppLocale {
         val a = current[0]
         val b = desired[0]
         return a.language == b.language && (b.country.isEmpty() || a.country == b.country)
+    }
+
+    /**
+     * Returns a base context whose resources use the selected language.
+     *
+     * The framework's per-app locale API is not reliable for an app that is
+     * installed as a privileged system app (it fails silently), so the language
+     * is forced by overriding the context's configuration instead. Call this
+     * from `attachBaseContext()` of the Application and every Activity.
+     */
+    fun wrap(base: Context): Context {
+        val value = sanitize(Preferences(base).language)
+
+        if (value == SYSTEM) {
+            return base
+        }
+
+        Log.i(TAG, "Overriding the context locale with '$value'")
+
+        return try {
+            val configuration = Configuration(base.resources.configuration)
+            configuration.setLocale(Locale.forLanguageTag(value))
+            configuration.setLocales(LocaleList.forLanguageTags(value))
+            base.createConfigurationContext(configuration)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to override the context locale", e)
+            base
+        }
     }
 
     /** Applies the stored preference, which defaults to Simplified Chinese. */

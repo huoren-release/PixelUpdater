@@ -27,6 +27,12 @@ class MainApplication : Application() {
         }
     }
 
+    override fun attachBaseContext(base: Context) {
+        // Force the selected interface language for every context, including
+        // the ones used to build notifications from the background services.
+        super.attachBaseContext(AppLocale.wrap(base))
+    }
+
     override fun onCreate() {
         super.onCreate()
 

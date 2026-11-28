@@ -7,6 +7,7 @@
 
 package com.github.pixelupdater.pixelupdater.settings
 
+import android.content.Context
 import android.os.Bundle
 import android.view.ViewGroup
 import androidx.activity.enableEdgeToEdge
@@ -14,10 +15,15 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updateLayoutParams
+import com.github.pixelupdater.pixelupdater.AppLocale
 import com.github.pixelupdater.pixelupdater.R
 import com.github.pixelupdater.pixelupdater.databinding.SettingsActivityBinding
 
 class SettingsActivity : AppCompatActivity() {
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(AppLocale.wrap(base))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
