@@ -16,6 +16,9 @@ jobs:
           uses: actions/checkout@v4
           with:
             submodules: true
+            # Tags are needed for `git describe` below; the default shallow
+            # clone has none, which made the version resolve to "NONE".
+            fetch-depth: 0
 
         # https://github.com/actions/checkout/issues/290
         - name: Preserve tag annotations
