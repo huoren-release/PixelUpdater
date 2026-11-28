@@ -37,12 +37,14 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.Preference
+import androidx.preference.ListPreference
 import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceFragmentCompat
 import androidx.preference.SwitchPreferenceCompat
 import androidx.preference.get
 import androidx.preference.size
 import androidx.recyclerview.widget.RecyclerView
+import com.github.pixelupdater.pixelupdater.AppLocale
 import com.github.pixelupdater.pixelupdater.BuildConfig
 import com.github.pixelupdater.pixelupdater.LogLocation
 import com.github.pixelupdater.pixelupdater.Notifications
@@ -106,6 +108,7 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
     private lateinit var prefMagiskPatch: SwitchPreferenceCompat
     private lateinit var prefVbmetaPatch: SwitchPreferenceCompat
     private lateinit var prefAutomaticReboot: SwitchPreferenceCompat
+    private lateinit var prefLanguage: ListPreference
     private lateinit var prefVerityOnly: SwitchPreferenceCompat
     private lateinit var prefCreateSupportFile: Preference
 
@@ -241,6 +244,12 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
 
         prefCreateSupportFile = findPreference(Preferences.PREF_CREATE_SUPPORT_FILE)!!
         prefCreateSupportFile.onPreferenceClickListener = this
+
+        prefLanguage = findPreference(Preferences.PREF_LANGUAGE) as ListPreference
+        prefLanguage.onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, newValue ->
+            AppLocale.apply(requireContext(), newValue as String)
+            true
+        }
 
         if (UpdaterThread.getVbmetaFlags(active = true) == 0.toByte()) {
             prefVbmetaPatch.isChecked = false

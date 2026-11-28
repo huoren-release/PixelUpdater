@@ -48,6 +48,7 @@ class Preferences(context: Context) {
         const val PREF_REVERT_COMPLETED = "revert_completed"
         const val PREF_VERITY_ONLY = "verity_only"
         const val PREF_CREATE_SUPPORT_FILE = "create_support_file"
+        const val PREF_LANGUAGE = "language"
 
         // Not associated with a UI preference
         private const val PREF_OTA_CACHE = "ota_cache"
@@ -62,6 +63,14 @@ class Preferences(context: Context) {
     }
 
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+
+    /**
+     * Language override for the app interface: [AppLocale.SYSTEM] or a BCP-47
+     * tag. Defaults to Simplified Chinese.
+     */
+    var language: String
+        get() = prefs.getString(PREF_LANGUAGE, AppLocale.DEFAULT)!!
+        set(value) = prefs.edit { putString(PREF_LANGUAGE, AppLocale.sanitize(value)) }
 
     var isDebugMode: Boolean
         get() = prefs.getBoolean(PREF_DEBUG_MODE, false)

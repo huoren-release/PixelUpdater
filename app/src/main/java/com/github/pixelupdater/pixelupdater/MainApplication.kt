@@ -54,6 +54,9 @@ class MainApplication : Application() {
         // Enable Material You colors
         DynamicColors.applyToActivitiesIfAvailable(this)
 
+        // Interface language (defaults to Simplified Chinese)
+        AppLocale.applyStored(this)
+
         Notifications(this).updateChannels()
 
         // The local OTA file selection is not kept across process restarts: the

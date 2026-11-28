@@ -1,0 +1,56 @@
+/*
+ * SPDX-FileCopyrightText: 2025 Pixel Updater contributors
+ * SPDX-FileContributor: Modified by Pixel Updater contributors
+ * SPDX-License-Identifier: GPL-3.0-only
+ */
+
+package com.github.pixelupdater.pixelupdater
+
+import android.app.LocaleManager
+import android.content.Context
+import android.os.LocaleList
+import android.util.Log
+
+/**
+ * Per-app language handling. The app ships with en, ru, uk and zh-rCN, but the
+ * system's per-app language picker is not available on every build (and not on
+ * every device), so the language is chosen in-app instead.
+ */
+object AppLocale {
+    const val SYSTEM = "system"
+    const val DEFAULT = "zh-CN"
+
+    private const val TAG = "AppLocale"
+    private val SUPPORTED = setOf(SYSTEM, "zh-CN", "en", "ru", "uk")
+
+    fun sanitize(value: String?): String =
+        if (value != null && value in SUPPORTED) value else DEFAULT
+
+    private fun localesFor(value: String): LocaleList =
+        if (value == SYSTEM) LocaleList.getEmptyLocaleList()
+        else LocaleList.forLanguageTags(value)
+
+    /**
+     * Applies the language override. Setting the same value again is a no-op so
+     * this is safe to call on every process start.
+     */
+    fun apply(context: Context, value: String) {
+        val manager = context.getSystemService(LocaleManager::class.java) ?: return
+        val desired = localesFor(sanitize(value))
+
+        if (manager.applicationLocales.toLanguageTags() == desired.toLanguageTags()) {
+            return
+        }
+
+        Log.i(TAG, "Setting app locales to '${desired.toLanguageTags()}'")
+
+        try {
+            manager.applicationLocales = desired
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to set app locales", e)
+        }
+    }
+
+    /** Applies the stored preference, which defaults to Simplified Chinese. */
+    fun applyStored(context: Context) = apply(context, Preferences(context).language)
+}

@@ -167,4 +167,21 @@
     <string name="notification_action_revert">还原</string>
     <string name="notification_action_retry">重试</string>
     <string name="notification_preparing_install">正在准备安装更新...</string>
+
+    <!-- Network pinning -->
+    <string name="pref_disable_pinning_network_id_title">禁用网络绑定</string>
+    <string name="pref_disable_pinning_network_id_summary">避免把更新绑定到特定网络接口。使用 VPN、本地代理或本地服务器（127.0.0.1）时开启。</string>
+
+    <!-- Local OTA file -->
+    <string name="pref_ota_local_name">本地 OTA 文件</string>
+    <string name="pref_ota_local_desc_none">未选择（从文件管理器选择本地 zip）</string>
+    <string name="pref_ota_local_desc_set">已选择: %s（点击可重新选择或清除）</string>
+    <string name="pref_ota_local_dialog_title">本地 OTA 文件设置</string>
+    <string name="pref_ota_local_dialog_msg">当前已设置本地 OTA 文件：\n%s\n\n清除后将恢复检查官方或自定义的网络更新。</string>
+    <string name="pref_ota_local_dialog_clear">清除并恢复网络</string>
+    <string name="pref_ota_local_dialog_reselect">重新选择</string>
+
+    <!-- Language -->
+    <string name="pref_language_name">语言</string>
+    <string name="pref_language_desc">应用界面使用的语言。</string>
 </resources>

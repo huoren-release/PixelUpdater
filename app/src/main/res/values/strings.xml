@@ -170,14 +170,13 @@
     <string name="notification_preparing_install">Preparing to install update...</string>
     <string name="pref_disable_pinning_network_id_title">Disable network pinning</string>
     <string name="pref_disable_pinning_network_id_summary">Avoid binding updates to a specific network interface. Enable this if using VPN, local proxy, or local server (127.0.0.1).</string>
-    <string name="pref_ota_local_name">本地 OTA 文件</string>
-    <string name="pref_ota_local_desc_none">未选择（从文件管理器选择本地 zip）</string>
-    <string name="pref_ota_local_desc_set">已选择: %s（点击可重新选择或清除）</string>
-    <string name="pref_ota_local_dialog_title">本地 OTA 文件设置</string>
-    <string name="pref_ota_local_dialog_msg">当前已设置本地 OTA 文件：
-%s
-
-清除后将恢复检查官方或自定义的网络更新。</string>
-    <string name="pref_ota_local_dialog_clear">清除并恢复网络</string>
-    <string name="pref_ota_local_dialog_reselect">重新选择</string>
+    <string name="pref_ota_local_name">Local OTA file</string>
+    <string name="pref_ota_local_desc_none">Not selected (pick a local zip from the file manager)</string>
+    <string name="pref_ota_local_desc_set">Selected: %s (tap to pick again or clear)</string>
+    <string name="pref_ota_local_dialog_title">Local OTA file</string>
+    <string name="pref_ota_local_dialog_msg">Currently selected local OTA file:\n%s\n\nClearing it restores checking for updates from the official or custom network source.</string>
+    <string name="pref_ota_local_dialog_clear">Clear and use network</string>
+    <string name="pref_ota_local_dialog_reselect">Pick again</string>
+    <string name="pref_language_name">Language</string>
+    <string name="pref_language_desc">Language used by the app interface.</string>
 </resources>
