@@ -1,6 +1,6 @@
 {
-    "zipUrl": "https://github.com/huoren-release/PixelUpdater/releases/download/NONE.r1.gb94b800/PixelUpdater-NONE.r1.gb94b800-release.zip",
+    "zipUrl": "https://github.com/huoren-release/PixelUpdater/releases/download/v0.210.22/PixelUpdater-v0.210.22-release.zip",
     "changelog": "https://github.com/huoren-release/PixelUpdater/raw/update-links/changelog.md",
-    "version": "NONE.r1.gb94b800",
-    "versionCode": 1
+    "version": "v0.210.22",
+    "versionCode": 13768192
 }

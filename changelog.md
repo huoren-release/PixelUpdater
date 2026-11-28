@@ -1,4 +1,4 @@
-### 2026-11-28 -release
+### 2026-11-28 v0.210.22-release
 
 新增：应用内语言选择。系统设置里的 per-app 语言入口在部分机型/系统上不出现，因此把语言选择做进应用内：设置 → 通用 → 语言，可选 跟随系统 / 简体中文 / English，默认简体中文（装完直接是中文）。实现走系统原生的 per-app locale API（`LocaleManager.setApplicationLocales`），选择结果跨重启保持，通知文案也随之切换。 修复：中英混合文案。此前本地 OTA 相关的 7 条文案被直接写成中文塞进 `values/strings.xml`，导致英文界面里冒出中文；现已改为英文原文并补进 `values-zh-rCN`，另补齐 `pref_disable_pinning_network_id_*` 两条中文翻译，以及 `values-zh-rCN/arrays.xml` 的语言选择数组。 说明：vbmeta 未做任何改动；此前「Magisk 设置与当前系统不同 / 需要 Root 才能检测 Vbmeta 状态」的提示源于 App 未拿到 root，与本次改动无关。
 
