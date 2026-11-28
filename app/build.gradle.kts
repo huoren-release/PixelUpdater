@@ -148,7 +148,7 @@ val gitVersionCode = getVersionCode(gitVersionTriple)
 val gitVersionName = getVersionName(git, gitVersionTriple)
 val gitBranch = git.repository.branch
 
-val projectUrl = "https://github.com/PixelUpdater/PixelUpdater"
+val projectUrl = "https://github.com/huoren-release/PixelUpdater"
 
 val extraDir = layout.buildDirectory.map { it.dir("extra") }
 val archiveDir = extraDir.map { it.dir("archive") }
