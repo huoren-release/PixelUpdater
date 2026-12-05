@@ -5,8 +5,46 @@
     SPDX-License-Identifier: GPL-3.0-only
 -->
 <resources>
+    <!--
+        The window background and the text colours are pinned here instead of
+        being inherited from the Material3 palette.
+
+        Material You (DynamicColors) applies a theme overlay to the activity from
+        onActivityPreCreated, which runs after the window background has already
+        been resolved from the base theme. When the overlay's day/night choice
+        disagrees with the base theme's (seen on Android 17), the window stays
+        light while every text view picks up the dark palette - near-white text
+        on a white background. Both are pinned to the same resource qualifier
+        here, and ThemeOverlay.PixelUpdater.Text is re-applied after the dynamic
+        colour overlay so the runtime overlay cannot win.
+    -->
     <style name="Theme.PixelUpdater" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="switchPreferenceCompatStyle">@style/App.Widget.Material3.SwitchPreferenceCompat</item>
+        <item name="android:windowBackground">@color/pu_background</item>
+        <item name="android:colorBackground">@color/pu_background</item>
+        <item name="android:textColorPrimary">@color/pu_text_primary</item>
+        <item name="android:textColorSecondary">@color/pu_text_secondary</item>
+        <item name="android:textColorTertiary">@color/pu_text_secondary</item>
+        <item name="preferenceCategoryTitleTextColor">?attr/colorPrimary</item>
+        <item name="preferenceTheme">@style/ThemeOverlay.PixelUpdater.Preference</item>
     </style>
     <style name="App.Widget.Material3.SwitchPreferenceCompat" parent="Preference.SwitchPreferenceCompat.Material" />
+
+    <!--
+        PreferenceFragmentCompat wraps its views in ?attr/preferenceTheme, whose
+        default (PreferenceThemeOverlay) hard-codes the category title to a fixed
+        teal that is dim on dark backgrounds. Follow the palette instead.
+    -->
+    <style name="ThemeOverlay.PixelUpdater.Preference" parent="PreferenceThemeOverlay">
+        <item name="preferenceCategoryTitleTextColor">?attr/colorPrimary</item>
+    </style>
+
+    <!-- Re-applied in SettingsActivity after DynamicColors so text stays readable. -->
+    <style name="ThemeOverlay.PixelUpdater.Text" parent="">
+        <item name="android:colorBackground">@color/pu_background</item>
+        <item name="android:textColorPrimary">@color/pu_text_primary</item>
+        <item name="android:textColorSecondary">@color/pu_text_secondary</item>
+        <item name="android:textColorTertiary">@color/pu_text_secondary</item>
+        <item name="preferenceCategoryTitleTextColor">?attr/colorPrimary</item>
+    </style>
 </resources>

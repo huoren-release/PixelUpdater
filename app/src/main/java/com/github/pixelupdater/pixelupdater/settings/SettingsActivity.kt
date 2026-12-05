@@ -28,6 +28,14 @@ class SettingsActivity : AppCompatActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        // Material You applies its theme overlay from onActivityPreCreated,
+        // i.e. after the window background has already been resolved from the
+        // base theme. When that overlay picks the other day/night palette, the
+        // window stays light while the text turns near-white. Re-applying the
+        // pinned colours here (before any view is inflated) makes the text and
+        // the background agree regardless of what the overlay did.
+        theme.applyStyle(R.style.ThemeOverlay_PixelUpdater_Text, /* force = */ true)
+
         val binding = SettingsActivityBinding.inflate(layoutInflater)
         setContentView(binding.root)
 

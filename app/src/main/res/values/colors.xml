@@ -11,6 +11,17 @@
     <color name="logo_yellow">#fbbc05</color>
     <color name="logo_green">#34a853</color>
     <color name="ic_launcher_background">#474347</color>
+
+    <!--
+        Window background and text colours are pinned per theme instead of being
+        inherited from the Material3 palette: Material You swaps the palette in at
+        runtime with a theme overlay applied after the window background has been
+        created, so a day/night mismatch there leaves light text on a light window.
+        See values-night/colors.xml for the dark variants.
+    -->
+    <color name="pu_background">#FFFBFE</color>
+    <color name="pu_text_primary">#1B1B1F</color>
+    <color name="pu_text_secondary">#49454F</color>
     
     <!-- Monochrome variants for adaptive icon -->
     <color name="logo_mono_blue">#7D7D7D</color>
