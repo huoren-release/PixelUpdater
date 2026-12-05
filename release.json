@@ -1,6 +1,6 @@
 {
-    "zipUrl": "https://github.com/huoren-release/PixelUpdater/releases/download/v0.210.23/PixelUpdater-v0.210.23-release.zip",
+    "zipUrl": "https://github.com/huoren-release/PixelUpdater/releases/download/v0.210.24/PixelUpdater-v0.210.24-release.zip",
     "changelog": "https://github.com/huoren-release/PixelUpdater/raw/update-links/changelog.md",
-    "version": "v0.210.23",
-    "versionCode": 13768448
+    "version": "v0.210.24",
+    "versionCode": 13768704
 }
