@@ -22,6 +22,7 @@
     <color name="pu_background">#FFFBFE</color>
     <color name="pu_text_primary">#1B1B1F</color>
     <color name="pu_text_secondary">#49454F</color>
+    <color name="pu_text_error">#B3261E</color>
     
     <!-- Monochrome variants for adaptive icon -->
     <color name="logo_mono_blue">#7D7D7D</color>

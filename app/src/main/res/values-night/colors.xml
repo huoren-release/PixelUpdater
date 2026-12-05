@@ -9,4 +9,5 @@
     <color name="pu_background">#1C1B1F</color>
     <color name="pu_text_primary">#E6E1E5</color>
     <color name="pu_text_secondary">#CAC4D0</color>
+    <color name="pu_text_error">#FFB4AB</color>
 </resources>

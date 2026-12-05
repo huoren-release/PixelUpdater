@@ -28,9 +28,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
-import androidx.annotation.AttrRes
 import androidx.annotation.ColorInt
 import androidx.annotation.StringRes
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -528,15 +528,17 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
 
     private fun buildColoredSpannable(@StringRes statusRes: Int, error: Boolean): SpannableStringBuilder {
         val coloredSpannable = SpannableStringBuilder(getString(statusRes))
-        @AttrRes
-        val colorRes = if (error) {
-            com.google.android.material.R.attr.colorOnError
-        } else {
-            com.google.android.material.R.attr.colorOnSurface
-        }
+        // colorOnError is the colour drawn *on top of* an error container (white in
+        // the light palette), so it disappears when used as text on the surface.
+        // Use the pinned text colour instead, which follows the theme's day/night
+        // qualifier, and the error colour for failures.
         @ColorInt
-        val colorId = MaterialColors.getColor(requireView(), colorRes)
-        val opacity = if (colorRes == com.google.android.material.R.attr.colorOnError) 192 else 128
+        val colorId = if (error) {
+            ContextCompat.getColor(requireContext(), R.color.pu_text_error)
+        } else {
+            ContextCompat.getColor(requireContext(), R.color.pu_text_primary)
+        }
+        val opacity = if (error) 255 else 128
         val foreground = ForegroundColorSpan(ColorUtils.setAlphaComponent(colorId, opacity))
         coloredSpannable.setSpan(foreground, 0, coloredSpannable.length, 0)
         return coloredSpannable
