@@ -19,6 +19,8 @@ class Preferences(context: Context) {
         const val CATEGORY_DEBUG = "debug"
 
         const val PREF_CHECK_FOR_UPDATES = "check_for_updates"
+        const val PREF_HEADER_TITLE = "header_title"
+        const val PREF_STATUS_CARD = "status_card"
         const val PREF_NOTIFICATION_FREQUENCY = "notification_frequency"
         const val PREF_AUTOMATIC_CHECK = "automatic_check"
         const val PREF_DISABLE_PINNING_NETWORK_ID = "disable_pinning_network_id"
@@ -34,6 +36,8 @@ class Preferences(context: Context) {
         const val PREF_BOOT_SLOT = "boot_slot"
         const val PREF_BOOTLOADER_STATUS = "bootloader_status"
         const val PREF_MAGISK_STATUS = "magisk_status"
+        const val PREF_ROOT_MODULE_ROW = "root_module_row"
+        const val PREF_ROOT_MAGISK_ROW = "root_magisk_row"
         const val PREF_VBMETA_STATUS = "vbmeta_status"
         const val PREF_NO_CERTIFICATES = "no_certificates"
         const val PREF_VERSION = "version"
@@ -51,6 +55,8 @@ class Preferences(context: Context) {
         const val PREF_LANGUAGE = "language"
 
         // Not associated with a UI preference
+        private const val PREF_LAST_CHECK_AT = "last_check_at"
+
         private const val PREF_OTA_CACHE = "ota_cache"
         private const val PREF_TARGET_OTA = "target_ota"
         private const val PREF_PAYLOAD_PROPERTIES_CACHE = "payload_properties_cache"
@@ -60,6 +66,15 @@ class Preferences(context: Context) {
         private const val PREF_MISMATCH_ALLOWED = "mismatch_allowed"
         private const val PREF_UPDATE_NOTIFIED = "update_notified"
         private const val PREF_DEBUG_MODE = "debug_mode"
+
+        // Last root status that was detected, kept so the settings page can
+        // render its status rows on the very first frame instead of growing
+        // them a moment later (which makes the whole list jump).
+        private const val PREF_ROOT_STATUS_CACHED = "root_status_cached"
+        private const val PREF_ROOT_MODULE_NAME = "root_module_name"
+        private const val PREF_ROOT_MODULE_VERSION = "root_module_version"
+        private const val PREF_ROOT_MAGISK_INSTALLED = "root_magisk_installed"
+        private const val PREF_ROOT_MAGISK_VERSION = "root_magisk_version"
     }
 
     private val prefs = PreferenceManager.getDefaultSharedPreferences(context)
@@ -77,6 +92,41 @@ class Preferences(context: Context) {
         set(enabled) = prefs.edit { putBoolean(PREF_DEBUG_MODE, enabled) }
 
     // TODO: Use Jetpack DataStore instead of SharedPreferences?
+    /** Wall clock time of the last completed update check, 0 if none yet. */
+    var lastCheckAt: Long
+        get() = prefs.getLong(PREF_LAST_CHECK_AT, 0L)
+        set(value) = prefs.edit { putLong(PREF_LAST_CHECK_AT, value) }
+
+    /** True once the root status below has been detected at least once. */
+    var rootStatusCached: Boolean
+        get() = prefs.getBoolean(PREF_ROOT_STATUS_CACHED, false)
+        set(value) = prefs.edit { putBoolean(PREF_ROOT_STATUS_CACHED, value) }
+
+    /** Root module name (Magisk/KernelSU/APatch), null when none was found. */
+    var rootModuleName: String?
+        get() = prefs.getString(PREF_ROOT_MODULE_NAME, null)
+        set(value) = prefs.edit {
+            if (value == null) remove(PREF_ROOT_MODULE_NAME) else putString(PREF_ROOT_MODULE_NAME, value)
+        }
+
+    var rootModuleVersion: String?
+        get() = prefs.getString(PREF_ROOT_MODULE_VERSION, null)
+        set(value) = prefs.edit {
+            if (value == null) remove(PREF_ROOT_MODULE_VERSION)
+            else putString(PREF_ROOT_MODULE_VERSION, value)
+        }
+
+    var rootMagiskInstalled: Boolean
+        get() = prefs.getBoolean(PREF_ROOT_MAGISK_INSTALLED, false)
+        set(value) = prefs.edit { putBoolean(PREF_ROOT_MAGISK_INSTALLED, value) }
+
+    var rootMagiskVersion: String?
+        get() = prefs.getString(PREF_ROOT_MAGISK_VERSION, null)
+        set(value) = prefs.edit {
+            if (value == null) remove(PREF_ROOT_MAGISK_VERSION)
+            else putString(PREF_ROOT_MAGISK_VERSION, value)
+        }
+
     var otaCache: String
         get() = prefs.getString(PREF_OTA_CACHE, "")!!
         set(cache) = prefs.edit { putString(PREF_OTA_CACHE, cache) }

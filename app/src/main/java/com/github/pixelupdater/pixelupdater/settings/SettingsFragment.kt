@@ -8,41 +8,45 @@
 
 package com.github.pixelupdater.pixelupdater.settings
 
+import android.Manifest
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import android.view.LayoutInflater
-import android.view.ViewGroup
 import android.provider.Settings
 import android.text.SpannableStringBuilder
 import android.text.style.ForegroundColorSpan
 import android.util.Log
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.ColorInt
+import androidx.annotation.StringRes
+import androidx.appcompat.app.AlertDialog
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
-import androidx.annotation.ColorInt
-import androidx.annotation.StringRes
-import androidx.core.content.ContextCompat
-import androidx.core.graphics.ColorUtils
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.preference.Preference
 import androidx.preference.ListPreference
-import androidx.preference.PreferenceCategory
+import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceScreen
 import androidx.preference.SwitchPreferenceCompat
-import androidx.preference.get
-import androidx.preference.size
 import androidx.recyclerview.widget.RecyclerView
 import com.github.pixelupdater.pixelupdater.AppLocale
 import com.github.pixelupdater.pixelupdater.BuildConfig
@@ -52,15 +56,15 @@ import com.github.pixelupdater.pixelupdater.Permissions
 import com.github.pixelupdater.pixelupdater.Preferences
 import com.github.pixelupdater.pixelupdater.R
 import com.github.pixelupdater.pixelupdater.dialog.OtaUrlDialogFragment
-import com.github.pixelupdater.pixelupdater.updater.OtaPaths
 import com.github.pixelupdater.pixelupdater.updater.UpdaterJob
 import com.github.pixelupdater.pixelupdater.updater.UpdaterThread
-import com.github.pixelupdater.pixelupdater.view.LongClickablePreference
-import com.github.pixelupdater.pixelupdater.view.OnPreferenceLongClickListener
-import com.github.pixelupdater.pixelupdater.wrapper.SystemPropertiesProxy
+import com.github.pixelupdater.pixelupdater.view.CardShapePreferenceGroupAdapter
+import com.github.pixelupdater.pixelupdater.view.GroupedPreferenceDecoration
+import com.github.pixelupdater.pixelupdater.view.StatusRowPreference
+import com.github.pixelupdater.pixelupdater.view.HeaderController
+import com.github.pixelupdater.pixelupdater.view.PreferenceDropdown
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.snackbar.Snackbar
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -69,50 +73,43 @@ import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.security.PublicKey
-import java.security.cert.Certificate
-import java.security.cert.X509Certificate
-import java.security.interfaces.DSAPublicKey
-import java.security.interfaces.ECPublicKey
-import java.security.interfaces.RSAPublicKey
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.Date
-import java.util.concurrent.TimeUnit
+import com.github.pixelupdater.pixelupdater.view.Haptics
 
-
+/**
+ * Settings page: everything that is not part of the home page, with the version
+ * row last.
+ */
 class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClickListener,
-    OnPreferenceLongClickListener, SharedPreferences.OnSharedPreferenceChangeListener,
+    SharedPreferences.OnSharedPreferenceChangeListener,
     Preference.OnPreferenceChangeListener {
     private val viewModel: SettingsViewModel by viewModels()
 
     private lateinit var prefs: Preferences
-    private lateinit var categoryCertificates: PreferenceCategory
-    private lateinit var categoryDebug: PreferenceCategory
-    private lateinit var prefCheckForUpdates: Preference
-    private lateinit var prefAndroidVersion: Preference
-    private lateinit var prefFingerprint: Preference
-    private lateinit var prefBootSlot: Preference
-    private lateinit var prefBootloaderStatus: Preference
-    private lateinit var prefMagiskStatus: Preference
-    private lateinit var prefVbmetaStatus: Preference
-    private lateinit var prefNoCertificates: Preference
-    private lateinit var prefVersion: LongClickablePreference
+    private lateinit var prefVersion: Preference
     private lateinit var prefOpenLogDir: Preference
-    private lateinit var prefRevertCompleted: Preference
     private lateinit var prefOtaUrl: Preference
     private lateinit var prefOtaLocalFile: Preference
+    private lateinit var prefModuleRow: StatusRowPreference
+    private lateinit var prefMagiskRow: StatusRowPreference
+
+    /** Last detection, kept so a settings toggle can repaint the rows at once. */
+    private var lastModule: Pair<String, String>? = null
+    private var lastMagisk = MagiskState(false, null)
+    private var lastRootGranted = false
     private lateinit var prefMagiskPatch: SwitchPreferenceCompat
     private lateinit var prefVbmetaPatch: SwitchPreferenceCompat
     private lateinit var prefAutomaticReboot: SwitchPreferenceCompat
     private lateinit var prefLanguage: ListPreference
     private lateinit var prefVerityOnly: SwitchPreferenceCompat
-    private lateinit var prefCreateSupportFile: Preference
 
-    private lateinit var snackbar: Snackbar
+    /** True when the running slot's vbmeta is untouched (flags == 0). */
+    private var vbmetaBlocked = false
+    private lateinit var prefCreateSupportFile: Preference
 
     private lateinit var scheduledAction: UpdaterThread.Action
 
@@ -125,7 +122,6 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
             }
         }
 
-    // Create a file picker launcher for saving the support file
     private val createDocumentLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
@@ -137,14 +133,9 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
     private val openDocumentLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
-        if (uri != null) {
-            try {
-                requireContext().contentResolver.takePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: SecurityException) {
-                // Some providers do not grant persistable permission; fall back to the
-                // read attempt during check-for-updates.
-            }
+        uri?.let {
+            // Clear the cache so that the check picks up the newly chosen file.
+            prefs.otaCache = ""
             prefs.otaLocalUri = uri.toString()
             prefs.otaUrl = null
             refreshOtaLocalFile()
@@ -161,16 +152,24 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
 
         view.clipToPadding = false
 
+        // No add/remove animations: the default animator fades and slides every
+        // row in as the page appears, which reads as the list "unfolding" when
+        // you open this page. The page should just be there.
+        view.itemAnimator = null
+
+        // The list style cannot be relied on here (the list is inflated with the
+        // activity theme, not with the preference theme overlay), so pin the top
+        // padding explicitly: this page has no big title row.
+        view.updatePadding(
+            top = view.resources.getDimensionPixelSize(R.dimen.header_list_top_padding),
+        )
+
         ViewCompat.setOnApplyWindowInsetsListener(view) { v, windowInsets ->
             val insets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars()
                         or WindowInsetsCompat.Type.displayCutout()
             )
 
-            // This is a little bit ugly in landscape mode because the divider lines for categories
-            // extend into the inset area. However, it's worth applying the left/right padding here
-            // anyway because it allows the inset area to be used for scrolling instead of just
-            // being a useless dead zone.
             v.updatePadding(
                 bottom = insets.bottom,
                 left = insets.left,
@@ -183,54 +182,44 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
         return view
     }
 
+    override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
+        CardShapePreferenceGroupAdapter(preferenceScreen, cardDecoration)
+
+    /**
+     * Shared with [CardShapePreferenceGroupAdapter], which needs the same geometry
+     * to shape each row's ripple like its card.
+     */
+    private val cardDecoration by lazy { GroupedPreferenceDecoration(this) }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+
+        listView.addItemDecoration(cardDecoration)
+    }
+
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        setPreferencesFromResource(R.xml.preferences_root, rootKey)
+        setPreferencesFromResource(R.xml.preferences_settings, rootKey)
 
         val context = requireContext()
 
         prefs = Preferences(context)
 
-        categoryCertificates = findPreference(Preferences.CATEGORY_CERTIFICATES)!!
-        categoryDebug = findPreference(Preferences.CATEGORY_DEBUG)!!
-
-        prefCheckForUpdates = findPreference(Preferences.PREF_CHECK_FOR_UPDATES)!!
-        prefCheckForUpdates.onPreferenceClickListener = this
-
-        prefAndroidVersion = findPreference(Preferences.PREF_ANDROID_VERSION)!!
-        prefAndroidVersion.summary = Build.VERSION.RELEASE
-
-        prefFingerprint = findPreference(Preferences.PREF_FINGERPRINT)!!
-        prefFingerprint.summary = Build.FINGERPRINT
-
-        prefBootSlot = findPreference(Preferences.PREF_BOOT_SLOT)!!
-        prefBootSlot.summary = SystemPropertiesProxy.get("ro.boot.slot_suffix")
-            .removePrefix("_").uppercase()
-
-        prefBootloaderStatus = findPreference(Preferences.PREF_BOOTLOADER_STATUS)!!
-
-        prefMagiskStatus = findPreference(Preferences.PREF_MAGISK_STATUS)!!
-
-        prefVbmetaStatus = findPreference(Preferences.PREF_VBMETA_STATUS)!!
-
-        prefNoCertificates = findPreference(Preferences.PREF_NO_CERTIFICATES)!!
-        prefNoCertificates.summary = getString(
-            R.string.pref_no_certificates_desc, OtaPaths.OTACERTS_ZIP)
-
         prefVersion = findPreference(Preferences.PREF_VERSION)!!
         prefVersion.onPreferenceClickListener = this
-        prefVersion.onPreferenceLongClickListener = this
 
         prefOpenLogDir = findPreference(Preferences.PREF_OPEN_LOG_DIR)!!
         prefOpenLogDir.onPreferenceClickListener = this
-
-        prefRevertCompleted = findPreference(Preferences.PREF_REVERT_COMPLETED)!!
-        prefRevertCompleted.onPreferenceClickListener = this
 
         prefOtaUrl = findPreference(Preferences.PREF_OTA_URL)!!
         prefOtaUrl.onPreferenceClickListener = this
 
         prefOtaLocalFile = findPreference(Preferences.PREF_OTA_LOCAL_FILE)!!
         prefOtaLocalFile.onPreferenceClickListener = this
+
+        prefModuleRow = findPreference(Preferences.PREF_ROOT_MODULE_ROW)!!
+        prefMagiskRow = findPreference(Preferences.PREF_ROOT_MAGISK_ROW)!!
+        prefMagiskRow.actionLabel = getString(R.string.home_action_check)
+        prefMagiskRow.onAction = { checkRootAndMagisk() }
 
         prefMagiskPatch = findPreference(Preferences.PREF_MAGISK_PATCH)!!
 
@@ -253,90 +242,80 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
             prefs.language = value
             AppLocale.apply(requireContext(), value)
 
-            // The language is applied through the activity's base context, so a
-            // recreation is what actually swaps the resources.
-            view?.post { activity?.recreate() }
+            // The locale is applied in attachBaseContext, so the already
+            // inflated views have to be thrown away. Recreating is what reads
+            // as a flash: kill the window animation so the activity swaps in
+            // place instead of fading/sliding, and post it so the dialog's own
+            // dismiss animation is not cut off mid-way.
+            view?.post {
+                val activity = activity ?: return@post
+
+                activity.overridePendingTransition(
+                    R.anim.locale_switch_in,
+                    R.anim.locale_switch_out,
+                )
+                activity.recreate()
+            }
 
             true
-        }
-
-        if (UpdaterThread.getVbmetaFlags(active = true) == 0.toByte()) {
-            prefVbmetaPatch.isChecked = false
-            prefVbmetaPatch.isEnabled = false
         }
 
         refreshOtaUrl()
         refreshOtaLocalFile()
         refreshVersion()
-        refreshDebugPrefs()
 
-        Shell.getShell()
-        if (Shell.isAppGrantedRoot()!!) {
-            prefs.hasRoot = true
-        } else {
-            prefs.hasRoot = false
-            if (prefs.magiskPatch || prefs.vbmetaPatch || prefs.verityOnly) {
-                prefs.magiskPatch = false
-                prefs.vbmetaPatch = false
-                prefs.verityOnly = false
-                prefs.mismatchAllowed = false
-                prefMagiskPatch.isChecked = false
-                prefVbmetaPatch.isChecked = false
-                prefVerityOnly.isChecked = false
-                UpdaterJob.scheduleImmediate(context, UpdaterThread.Action.NO_ROOT)
+        // Fill the rows from the last detection before the page is drawn: the
+        // probe below goes through a root shell and lands a few frames later,
+        // and a row that only then gains its summary lines makes the whole list
+        // jump on open.
+        showCachedRootStatus()
+
+        // Both of the checks below go through a root shell, and starting that
+        // shell blocks until su answers. Running them here would hold the whole
+        // page back by that time, so they run off the main thread instead and
+        // the page is on screen immediately.
+        lifecycleScope.launch {
+            val appContext = requireContext().applicationContext
+
+            refreshVbmetaAvailability()
+            if (!isAdded) {
+                return@launch
             }
-            prefMagiskPatch.isEnabled = false
-            prefVbmetaPatch.isEnabled = false
-            prefVerityOnly.isEnabled = false
+
+            val granted = withContext(Dispatchers.IO) {
+                runCatching {
+                    Shell.getShell()
+                    Shell.isAppGrantedRoot() == true
+                }.getOrDefault(false)
+            }
+            if (!isAdded) {
+                return@launch
+            }
+
+            val wasGranted = prefs.hasRoot
+            prefs.hasRoot = granted
+            applyRootGating(granted)
+
+            if (!granted && wasGranted) {
+                // Asking for root is only reported once (on the transition), so
+                // opening this page without root stays quiet.
+                UpdaterJob.scheduleImmediate(appContext, UpdaterThread.Action.NO_ROOT)
+            }
         }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.certs.collect {
-                    addCertPreferences(it)
-                }
-            }
-        }
-
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.bootloaderStatus.collect {
-                    if (it != null) {
-                        updateBootloaderStatus(it)
+                viewModel.vbmetaStatus.collect { status ->
+                    if (status != null) {
+                        Log.d(TAG, "VBMeta status: $status")
                     }
                 }
             }
         }
 
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.magiskStatus.collect {
-                    if (it != null) {
-                        updateMagiskStatus(it)
-                    }
-                }
-            }
-        }
-
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.vbmetaStatus.collect {
-                    if (it != null) {
-                        updateVbmetaStatus(it)
-                    }
-                }
-            }
-        }
-    }
-
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        super.onViewCreated(view, savedInstanceState)
-        snackbar = Snackbar.make(view, R.string.snackbar_notifications_disabled, Snackbar.LENGTH_INDEFINITE)
-        val context = requireContext()
-        if (!Permissions.haveRequired(context) || !Notifications.areEnabled(context)) {
-            scheduledAction = UpdaterThread.Action.CHECK
-            performAction()
-        }
+        // No big title on this page: the small one is always shown.
+        HeaderController(requireActivity(), hasLargeTitle = false)
+            .bind(getString(R.string.page_settings))
     }
 
     override fun onStart() {
@@ -344,30 +323,36 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
 
         preferenceScreen.sharedPreferences!!.registerOnSharedPreferenceChangeListener(this)
 
-        // Make sure we refresh this every time the user switches back to the app
-        refreshSnackbar()
-        viewModel.refreshBootloaderStatus()
-        viewModel.refreshMagiskStatus()
-        if (prefs.hasRoot) {
-            viewModel.refreshVbmetaStatus()
-        } else {
-            viewModel.setVbmetaStatus(SettingsViewModel.VbmetaStatus.Failure("Root is unavailable"))
+        if (!isHidden) {
+            refreshOnShow()
         }
+    }
+
+    override fun onHiddenChanged(hidden: Boolean) {
+        super.onHiddenChanged(hidden)
+
+        if (!hidden) {
+            refreshOnShow()
+        }
+    }
+
+    /**
+     * Re-reads what the page shows each time it comes back on screen.
+     *
+     * Root state can change between visits (Magisk updated, module removed,
+     * permission revoked), so the rows are probed again instead of trusting the
+     * last result. The probes run off the main thread, so the page itself
+     * appears at once.
+     */
+    private fun refreshOnShow() {
+        viewModel.refreshVbmetaStatus()
+        refreshRootStatus()
     }
 
     override fun onStop() {
         super.onStop()
 
         preferenceScreen.sharedPreferences!!.unregisterOnSharedPreferenceChangeListener(this)
-    }
-
-    private fun refreshSnackbar() {
-        val context = requireContext()
-        if (!Permissions.haveRequired(context) || !Notifications.areEnabled(context)) {
-            snackbar.show()
-        } else {
-            snackbar.dismiss()
-        }
     }
 
     private fun refreshOtaUrl() {
@@ -401,147 +386,266 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
         }
     }
 
+    /**
+     * Repaints the rows from the last detection.
+     *
+     * The second line of the Magisk row states what the next OTA will do with
+     * root, which follows the Magisk patch switch - so flipping that switch has
+     * to redraw the row immediately instead of waiting for the next probe.
+     */
+    private fun redrawRootRows() {
+        renderRootStatus(lastModule, lastMagisk, lastRootGranted)
+    }
+
+    /** Asking for a shell is what triggers the root prompt. */
+    private fun checkRootAndMagisk() {
+        Shell.getShell {
+            prefs.hasRoot = Shell.isAppGrantedRoot() == true
+            refreshRootStatus()
+        }
+    }
+
+    /**
+     * Fills the two root rows that now live at the top of this page.
+     *
+     * Detection runs off the main thread because every probe goes through a root
+     * shell, and the shell's error text is only trusted when the command itself
+     * reported success (otherwise it is shown as if it were a version).
+     */
+    private fun refreshRootStatus() {
+        lifecycleScope.launch {
+            val module = withContext(Dispatchers.IO) { detectRootModule() }
+            val magisk = withContext(Dispatchers.IO) { detectMagisk() }
+            val rootGranted = withContext(Dispatchers.IO) {
+                runCatching { Shell.isAppGrantedRoot() == true }.getOrDefault(false)
+            }
+
+            if (!isAdded) {
+                return@launch
+            }
+
+            prefs.rootModuleName = module?.first
+            prefs.rootModuleVersion = module?.second
+            prefs.rootMagiskInstalled = magisk.installed
+            prefs.rootMagiskVersion = magisk.version
+            prefs.rootStatusCached = true
+
+            // Root can be granted or revoked while this page is already on screen
+            // (the user opens the Magisk prompt, or the module is removed), so the
+            // switches have to follow the fresh probe instead of keeping whatever
+            // the very first probe set.
+            prefs.hasRoot = rootGranted
+            if (rootGranted) {
+                refreshVbmetaAvailability()
+            }
+            applyRootGating(rootGranted)
+            renderRootStatus(module, magisk, rootGranted)
+        }
+    }
+
+    /** Renders the rows from the last detection, so the first frame is complete. */
+    private fun showCachedRootStatus() {
+        if (!prefs.rootStatusCached) {
+            // Nothing has been detected yet: keep the rows at their populated
+            // size with a placeholder instead of leaving them one line short.
+            val pending = getString(R.string.root_status_pending)
+
+            prefModuleRow.summary = pending
+            prefMagiskRow.summary = pending
+            prefMagiskRow.rootValue = getString(
+                if (prefs.hasRoot) R.string.home_root_granted
+                else R.string.home_root_not_granted
+            )
+            prefMagiskRow.rootError = !prefs.hasRoot
+            return
+        }
+
+        val module = prefs.rootModuleName?.let { it to (prefs.rootModuleVersion ?: "") }
+        val magisk = MagiskState(prefs.rootMagiskInstalled, prefs.rootMagiskVersion)
+
+        renderRootStatus(module, magisk, prefs.hasRoot)
+        // Apply the last known gating on the cached pass too, otherwise the
+        // switches are drawn enabled and then grey out a few frames later.
+        applyRootGating(prefs.hasRoot)
+    }
+
+    /**
+     * Adds the red "grant root" line under a switch, or removes it again.
+     *
+     * The switch keeps its stored value while root is missing - it is only
+     * disabled - so the line explains why it cannot be changed instead of the
+     * app silently discarding the user's choice.
+     */
+    /**
+     * Enables or disables every root-gated switch and refreshes the red hint.
+     *
+     * Nothing is cleared: the switches keep their stored values while they are
+     * disabled, so granting root later restores the user's own choice. "Disable
+     * verity only" additionally stays off while its parent switch is off, which
+     * is what the preference dependency already expresses.
+     */
+    private fun applyRootGating(granted: Boolean) {
+        val vbmetaEnabled = granted && !vbmetaBlocked
+
+        prefMagiskPatch.isEnabled = granted
+        prefVbmetaPatch.isEnabled = vbmetaEnabled
+        prefVerityOnly.isEnabled = vbmetaEnabled && prefVbmetaPatch.isChecked
+
+        // "Grant root permission" only goes on the Magisk row. The vbmeta rows
+        // are greyed by the vbmeta state as well, and on a stock vbmeta root
+        // does not make them usable, so asking for it there would be noise.
+        showRootHint(prefMagiskPatch, !granted)
+        showRootHint(prefVbmetaPatch, false)
+        showRootHint(prefVerityOnly, false)
+    }
+
+    /**
+     * Upstream refuses to disable verity on top of a stock vbmeta, so the vbmeta
+     * switches are grey whenever the running slot still has flags 0. The read
+     * needs a root shell, so the last known answer is kept when it comes back
+     * empty (root revoked, shell unavailable).
+     */
+    private suspend fun refreshVbmetaAvailability() {
+        val flags = withContext(Dispatchers.IO) {
+            runCatching { UpdaterThread.getVbmetaFlags(active = true) }.getOrNull()
+        }
+        if (flags != null) {
+            vbmetaBlocked = flags == 0.toByte()
+            if (vbmetaBlocked) {
+                prefVbmetaPatch.isChecked = false
+            }
+        }
+    }
+
+    private fun showRootHint(pref: Preference, needed: Boolean) {
+        val base = when (pref) {
+            prefMagiskPatch -> getString(R.string.pref_magisk_patch_desc)
+            prefVbmetaPatch -> getString(R.string.pref_vbmeta_patch_desc)
+            prefVerityOnly -> getString(R.string.pref_verity_only_desc)
+            else -> return
+        }
+
+        if (!needed) {
+            pref.summary = base
+            return
+        }
+
+        val text = SpannableStringBuilder(base)
+        text.append('\n')
+        val start = text.length
+        text.append(getString(R.string.pref_root_required_hint))
+        text.setSpan(
+            ForegroundColorSpan(
+                MaterialColors.getColor(requireContext(), androidx.appcompat.R.attr.colorError, 0)
+            ),
+            start,
+            text.length,
+            0,
+        )
+        pref.summary = text
+    }
+
+    private fun renderRootStatus(
+        module: Pair<String, String>?,
+        magisk: MagiskState,
+        rootGranted: Boolean,
+    ) {
+        lastModule = module
+        lastMagisk = magisk
+        lastRootGranted = rootGranted
+
+        prefModuleRow.summary = module?.let {
+            getString(R.string.home_module_active, it.first, it.second)
+        } ?: getString(R.string.home_module_inactive)
+
+        // "Installed [version]" plus the line that says what the next OTA will
+        // do with root. Without root nothing is patched, so the line states that
+        // instead of following the switch, and it is red whenever it disagrees
+        // with what is actually installed.
+        val magiskText = SpannableStringBuilder()
+        when {
+            !magisk.installed -> magiskText.append(getString(R.string.pref_magisk_status_not_installed))
+            magisk.version != null -> {
+                magiskText.append(getString(R.string.pref_magisk_status_installed))
+                magiskText.append(" [").append(magisk.version).append(']')
+            }
+            else -> magiskText.append(getString(R.string.pref_magisk_status_installed))
+        }
+
+        val patchAfterOta = prefs.magiskPatch && rootGranted
+        magiskText.append('\n')
+        val otaLineStart = magiskText.length
+        magiskText.append(
+            getString(
+                if (patchAfterOta) R.string.pref_magisk_ota_status_installed
+                else R.string.pref_magisk_ota_status_not_installed
+            )
+        )
+        val magiskMatchesPlan = patchAfterOta == magisk.installed
+        // The rows are rendered from onCreatePreferences as well, before this
+        // fragment has a view, so resolve the colour against the context.
+        magiskText.setSpan(
+            ForegroundColorSpan(
+                MaterialColors.getColor(
+                    requireContext(),
+                    if (magiskMatchesPlan) com.google.android.material.R.attr.colorOnSurfaceVariant
+                    else androidx.appcompat.R.attr.colorError,
+                    0,
+                )
+            ),
+            otaLineStart,
+            magiskText.length,
+            0,
+        )
+        prefMagiskRow.summary = magiskText
+
+        prefMagiskRow.rootValue = getString(
+            if (rootGranted) R.string.home_root_granted else R.string.home_root_not_granted
+        )
+        prefMagiskRow.rootError = !rootGranted
+    }
+
+    /**
+     * Runs one shell line and returns its first output line, or `null` when the
+     * command failed.
+     *
+     * The argument must be a single string: [Shell.cmd] with several arguments
+     * runs each of them as its own line, so `cmd("magisk", "-v")` would try to
+     * execute `magisk` without arguments and then a nonexistent `-v`.
+     */
+    private fun runRoot(command: String): String? = try {
+        val result = Shell.cmd(command).exec()
+        if (result.isSuccess) {
+            result.out.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun detectRootModule(): Pair<String, String>? {
+        runRoot("magisk -v")?.let { return "Magisk" to it.substringBefore(':') }
+        runRoot("ksud -V")?.let { return "KernelSU" to it.substringAfter(' ').trim() }
+        runRoot("apd -V")?.let { return "APatch" to it.substringAfter(' ').trim() }
+
+        return null
+    }
+
+    private data class MagiskState(val installed: Boolean, val version: String?)
+
+    private fun detectMagisk(): MagiskState {
+        val version = runRoot("magisk -v") ?: return MagiskState(false, null)
+        val code = runRoot("magisk -V")
+
+        return MagiskState(
+            installed = true,
+            version = if (code.isNullOrEmpty()) version else "$version ($code)",
+        )
+    }
+
     private fun refreshVersion() {
-        val suffix = if (prefs.isDebugMode) {
-            "+debugmode"
-        } else {
-            ""
-        }
-        prefVersion.summary = "${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TYPE}${suffix})"
-    }
-
-    private fun refreshDebugPrefs() {
-        categoryDebug.isVisible = prefs.isDebugMode
-    }
-
-    private fun updateBootloaderStatus(status: SettingsViewModel.BootloaderStatus) {
-        prefBootloaderStatus.summary = buildString {
-            when (status) {
-                is SettingsViewModel.BootloaderStatus.Success -> {
-                    if (status.unlocked) {
-                        append(getString(R.string.pref_bootloader_status_unlocked))
-                    } else {
-                        append(getString(R.string.pref_bootloader_status_locked))
-                    }
-                    append('\n')
-                    if (status.allowedByCarrier) {
-                        append(getString(R.string.pref_bootloader_status_oemlock_carrier_allowed))
-                    } else {
-                        append(getString(R.string.pref_bootloader_status_oemlock_carrier_blocked))
-                    }
-                    append('\n')
-                    if (status.allowedByUser) {
-                        append(getString(R.string.pref_bootloader_status_oemlock_user_allowed))
-                    } else {
-                        append(getString(R.string.pref_bootloader_status_oemlock_user_blocked))
-                    }
-                }
-                is SettingsViewModel.BootloaderStatus.Failure -> {
-                    append(getString(R.string.pref_bootloader_status_unknown))
-                    append('\n')
-                    append(status.errorMsg)
-                }
-            }
-        }
-    }
-
-    private fun updateMagiskStatus(status: SettingsViewModel.MagiskStatus) {
-        prefMagiskStatus.summary = SpannableStringBuilder().apply {
-            when (status) {
-                is SettingsViewModel.MagiskStatus.Success -> {
-                    if (status.installed) {
-                        append(getString(R.string.pref_magisk_status_installed))
-                        append(" [${status.version}]")
-                    } else {
-                        append(getString(R.string.pref_magisk_status_not_installed))
-                    }
-                }
-                is SettingsViewModel.MagiskStatus.Failure -> {
-                    append(getString(R.string.pref_magisk_status_unknown))
-                    append('\n')
-                    append(status.errorMsg)
-                }
-            }
-            append('\n')
-            @StringRes
-            val statusRes: Int
-            val error: Boolean
-            if (prefMagiskPatch.isChecked) {
-                statusRes = R.string.pref_magisk_ota_status_installed
-                error = status !is SettingsViewModel.MagiskStatus.Success || !status.installed
-            } else {
-                statusRes = R.string.pref_magisk_ota_status_not_installed
-                error = status !is SettingsViewModel.MagiskStatus.Success || status.installed
-            }
-            append(buildColoredSpannable(statusRes, error))
-        }
-    }
-
-    private fun updateVbmetaStatus(status: SettingsViewModel.VbmetaStatus) {
-        prefVbmetaStatus.summary = SpannableStringBuilder().apply {
-            when (status) {
-                is SettingsViewModel.VbmetaStatus.Success -> {
-                    when (status.patch) {
-                        SettingsViewModel.VbmetaStatus.PatchState.Enabled -> {
-                            append(getString(R.string.pref_vbmeta_status_enabled))
-                        }
-                        SettingsViewModel.VbmetaStatus.PatchState.VerityDisabled -> {
-                            append(getString(R.string.pref_vbmeta_status_verity_disabled))
-                        }
-                        SettingsViewModel.VbmetaStatus.PatchState.VerificationDisabled -> {
-                            append(getString(R.string.pref_vbmeta_status_verification_disabled))
-                        }
-                        SettingsViewModel.VbmetaStatus.PatchState.Disabled -> {
-                            append(getString(R.string.pref_vbmeta_status_disabled))
-                        }
-                        else -> append(getString(R.string.pref_vbmeta_status_verification_unexpected))
-                    }
-                }
-                is SettingsViewModel.VbmetaStatus.Failure -> {
-                    append(getString(R.string.pref_vbmeta_status_unknown))
-                    append('\n')
-                    append(status.errorMsg)
-                }
-            }
-            append('\n')
-            @StringRes
-            val statusRes: Int
-            val error: Boolean
-            if (prefVbmetaPatch.isChecked) {
-                if (prefVerityOnly.isChecked) {
-                    statusRes = R.string.pref_vbmeta_ota_status_verity_disabled
-                    error = status !is SettingsViewModel.VbmetaStatus.Success || status.patch != SettingsViewModel.VbmetaStatus.PatchState.VerityDisabled
-                } else {
-                    if (status is SettingsViewModel.VbmetaStatus.Success) {
-                        Log.d(TAG, "VBMeta patch state: ${status.patch}")
-                    }
-                    statusRes = R.string.pref_vbmeta_ota_status_disabled
-                    error = status !is SettingsViewModel.VbmetaStatus.Success || status.patch != SettingsViewModel.VbmetaStatus.PatchState.Disabled
-                }
-            } else {
-                statusRes = R.string.pref_vbmeta_ota_status_enabled
-                error = status !is SettingsViewModel.VbmetaStatus.Success || status.patch != SettingsViewModel.VbmetaStatus.PatchState.Enabled
-            }
-            append(buildColoredSpannable(statusRes, error))
-        }
-    }
-
-    private fun buildColoredSpannable(@StringRes statusRes: Int, error: Boolean): SpannableStringBuilder {
-        val coloredSpannable = SpannableStringBuilder(getString(statusRes))
-        // colorOnError is the colour drawn *on top of* an error container (white in
-        // the light palette), so it disappears when used as text on the surface.
-        // Use the pinned text colour instead, which follows the theme's day/night
-        // qualifier, and the error colour for failures.
-        @ColorInt
-        val colorId = if (error) {
-            ContextCompat.getColor(requireContext(), R.color.pu_text_error)
-        } else {
-            ContextCompat.getColor(requireContext(), R.color.pu_text_primary)
-        }
-        val opacity = if (error) 255 else 128
-        val foreground = ForegroundColorSpan(ColorUtils.setAlphaComponent(colorId, opacity))
-        coloredSpannable.setSpan(foreground, 0, coloredSpannable.length, 0)
-        return coloredSpannable
+        prefVersion.summary = "${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_TYPE})"
     }
 
     private fun performAction() {
@@ -550,7 +654,6 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
         if (Permissions.haveRequired(context)) {
             if (Notifications.areEnabled(context)) {
                 UpdaterJob.scheduleImmediate(requireContext(), scheduledAction)
-                refreshSnackbar()
             } else {
                 val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
                     putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -562,13 +665,26 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
         }
     }
 
+    /**
+     * List preferences show their options as a dropdown under their own row
+     * instead of a centred dialog; everything else keeps the default dialog.
+     */
+    override fun onDisplayPreferenceDialog(preference: Preference) {
+        if (preference is ListPreference) {
+            val host = activity as? SettingsActivity
+            val fresh = host != null && host.hasFreshTouch()
+            val touchX = if (fresh) host.lastTouchX else -1f
+            val touchY = if (fresh) host.lastTouchY else -1f
+            if (PreferenceDropdown.show(this, preference, touchX, touchY)) {
+                return
+            }
+        }
+
+        super.onDisplayPreferenceDialog(preference)
+    }
+
     override fun onPreferenceClick(preference: Preference): Boolean {
         when (preference) {
-            prefCheckForUpdates -> {
-                scheduledAction = UpdaterThread.Action.CHECK
-                performAction()
-                return true
-            }
             prefOtaUrl -> {
                 OtaUrlDialogFragment().show(parentFragmentManager.beginTransaction(),
                     OtaUrlDialogFragment.TAG)
@@ -597,40 +713,15 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
                 return true
             }
             prefVersion -> {
-                val uri = Uri.parse(BuildConfig.PROJECT_URL_AT_COMMIT)
+                val uri = Uri.parse(BuildConfig.PROJECT_URL)
                 startActivity(Intent(Intent.ACTION_VIEW, uri))
                 return true
             }
             prefOpenLogDir -> {
-                val logDir = LogLocation.directory(requireContext())
-                val externalDir = Environment.getExternalStorageDirectory()
-
-                // Only the external app directory can be opened via DocumentsUI.
-                if (!logDir.startsWith(externalDir)) {
-                    Toast.makeText(
-                        requireContext(),
-                        getString(R.string.toast_log_dir_internal, logDir.absolutePath),
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return true
-                }
-
-                val relPath = logDir.relativeTo(externalDir)
-                val uri = DocumentsContract.buildDocumentUri(
-                    DOCUMENTSUI_AUTHORITY, "primary:$relPath")
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "vnd.android.document/directory")
-                }
-                startActivity(intent)
-                return true
-            }
-            prefRevertCompleted -> {
-                scheduledAction = UpdaterThread.Action.REVERT
-                performAction()
+                openLogDirectory()
                 return true
             }
             prefCreateSupportFile -> {
-                // Launch file picker with suggested filename
                 val timestamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
                 val filename = "pu_support_$timestamp.zip"
                 createDocumentLauncher.launch(filename)
@@ -641,17 +732,141 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
         return false
     }
 
-    override fun onPreferenceLongClick(preference: Preference): Boolean {
-        when (preference) {
-            prefVersion -> {
-                prefs.isDebugMode = !prefs.isDebugMode
-                refreshVersion()
-                refreshDebugPrefs()
-                return true
+    /**
+     * Every row that is not a dropdown ticks when tapped. The dropdowns are left
+     * alone: they buzz harder when the menu opens.
+     *
+     * This is the fragment's own hook rather than a listener on the preference
+     * manager: PreferenceFragmentCompat installs itself there in onStart, which
+     * would overwrite anything set in onCreatePreferences.
+     */
+    override fun onPreferenceTreeClick(preference: Preference): Boolean {
+        if (preference !is ListPreference) {
+            Haptics.light(view)
+        }
+        return super.onPreferenceTreeClick(preference)
+    }
+
+    /**
+     * Hands the log directory to the system "open with" dialog.
+     *
+     * There is no single intent every file manager answers to: DocumentsUI wants
+     * a SAF document URI with `vnd.android.document/directory`, others take
+     * `resource/folder` or `inode/directory`, and the Chinese managers (MT
+     * Manager and friends) only register `file://` URIs. So every flavour is
+     * probed and every app that answers is handed to the platform chooser as an
+     * explicit target. The dialog itself stays the platform's own.
+     *
+     * The chooser's primary slot is the files app, pinned by component. Leaving
+     * it implicit lets the framework resolve whatever else claims the directory
+     * type on its own — Google Drive's preview activity takes the wildcard MIME
+     * type and would quietly add a cloud entry that cannot read local storage.
+     *
+     * The path is copied instead when nothing resolves: app-private storage has
+     * no document URI, and a manager opened over `/sdcard/Android/data` needs
+     * root to reach it anyway.
+     */
+    private fun openLogDirectory() {
+        val context = requireContext()
+        val logDir = LogLocation.directory(context)
+        val externalDir = Environment.getExternalStorageDirectory()
+        val path = logDir.absolutePath
+
+        if (!logDir.startsWith(externalDir)) {
+            copyLogDirectoryPath(context, path)
+            return
+        }
+
+        val relPath = logDir.relativeTo(externalDir).path
+        val docUri = DocumentsContract.buildDocumentUri(
+            DOCUMENTSUI_AUTHORITY, "primary:$relPath")
+        val fileUri = Uri.fromFile(logDir)
+
+        class Probe(val uri: Uri, val type: String, val generic: Boolean)
+
+        // The SAF document URI comes first so apps that accept both forms get
+        // the one with a real permission grant. The raw path then picks up the
+        // managers whose filter insists on `file://`, and the last pass catches
+        // MT Manager and its peers: they never declare a folder type, only that
+        // they open "any file" (`application/*`). They do understand a
+        // directory path and list it, given root.
+        val probes = DIRECTORY_MIME_TYPES.map { Probe(docUri, it, false) } +
+            DIRECTORY_MIME_TYPES.map { Probe(fileUri, it, false) } +
+            Probe(fileUri, OCTET_STREAM, generic = true)
+
+        // The "any file" pass is a magnet for viewers: the Google app and Drive
+        // register `application/octet-stream` only to preview or upload a file,
+        // and would open nothing useful here. What actually separates a file
+        // manager is that it asked for all-files access, so anything else found
+        // through the generic pass is dropped.
+        fun canBrowseAllFiles(pkg: String): Boolean =
+            try {
+                context.packageManager.getPackageInfo(pkg, PackageManager.GET_PERMISSIONS)
+                    .requestedPermissions
+                    ?.contains(Manifest.permission.MANAGE_EXTERNAL_STORAGE) == true
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            }
+
+        val targets = LinkedHashMap<String, Intent>()
+        for (probe in probes) {
+            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(probe.uri, probe.type)
+            for (resolve in context.packageManager.queryIntentActivities(intent, 0)) {
+                val info = resolve.activityInfo ?: continue
+                val pkg = info.packageName
+                if (pkg == context.packageName || targets.containsKey(pkg)) {
+                    continue
+                }
+                if (probe.generic && !canBrowseAllFiles(pkg)) {
+                    continue
+                }
+                targets[pkg] = Intent(Intent.ACTION_VIEW)
+                    .setComponent(ComponentName(pkg, info.name))
+                    .setDataAndType(probe.uri, probe.type)
             }
         }
 
-        return false
+        if (targets.isEmpty()) {
+            copyLogDirectoryPath(context, path)
+            return
+        }
+
+        // Pin the files app when it is present; otherwise fall back to the
+        // implicit SAF intent.
+        val pinned = Intent(Intent.ACTION_VIEW)
+            .setComponent(ComponentName(DOCUMENTSUI_PACKAGE, DOCUMENTSUI_ACTIVITY))
+            .setDataAndType(docUri, DIRECTORY_MIME_TYPES.first())
+        val base = if (context.packageManager.queryIntentActivities(pinned, 0).isNotEmpty()) {
+            pinned
+        } else {
+            Intent(Intent.ACTION_VIEW).setDataAndType(docUri, DIRECTORY_MIME_TYPES.first())
+        }
+        val basePkgs = context.packageManager.queryIntentActivities(base, 0)
+            .mapNotNull { it.activityInfo?.packageName }
+            .toSet()
+
+        val extras = targets.filterKeys { it !in basePkgs }.values.toTypedArray()
+
+        val chooser = Intent.createChooser(base, getString(R.string.pref_open_log_dir_name))
+        if (extras.isNotEmpty()) {
+            chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, extras)
+        }
+
+        try {
+            startActivity(chooser)
+        } catch (_: ActivityNotFoundException) {
+            // The resolving app was removed between the probe and the tap.
+            copyLogDirectoryPath(context, path)
+        }
+    }
+
+    private fun copyLogDirectoryPath(context: Context, path: String) {
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(
+            ClipData.newPlainText(context.getString(R.string.pref_open_log_dir_name), path)
+        )
+        Toast.makeText(context, context.getString(R.string.toast_log_dir_copied), Toast.LENGTH_SHORT)
+            .show()
     }
 
     override fun onPreferenceChange(preference: Preference, newValue: Any?): Boolean {
@@ -696,26 +911,21 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
             Preferences.PREF_OTA_LOCAL_URI -> {
                 refreshOtaLocalFile()
             }
-            Preferences.PREF_UNMETERED_ONLY, Preferences.PREF_BATTERY_NOT_LOW -> {
+            Preferences.PREF_UNMETERED_ONLY, Preferences.PREF_BATTERY_NOT_LOW,
+            Preferences.PREF_NOTIFICATION_FREQUENCY -> {
+                // The interval is decided when the job is scheduled, so a new
+                // frequency would otherwise only apply on the next app start.
                 UpdaterJob.schedulePeriodic(requireContext(), true)
             }
             Preferences.PREF_AUTOMATIC_SWITCH_SLOT -> {
                 prefAutomaticReboot.isChecked = false
             }
             Preferences.PREF_MAGISK_PATCH, Preferences.PREF_VBMETA_PATCH, Preferences.PREF_VERITY_ONLY -> {
-                if (key == Preferences.PREF_MAGISK_PATCH) {
-                    if (viewModel.magiskStatus.value != null) {
-                        updateMagiskStatus(viewModel.magiskStatus.value!!)
-                    }
-                } else {
-                    if (key == Preferences.PREF_VBMETA_PATCH) {
-                        prefVerityOnly.isChecked = false
-                    }
-                    if (viewModel.vbmetaStatus.value != null) {
-                        updateVbmetaStatus(viewModel.vbmetaStatus.value!!)
-                    }
+                if (key == Preferences.PREF_VBMETA_PATCH) {
+                    prefVerityOnly.isChecked = false
                 }
                 prefs.mismatchAllowed = false
+                redrawRootRows()
             }
             Preferences.PREF_ALLOW_REINSTALL -> {
                 if (prefs.allowReinstall) {
@@ -728,43 +938,6 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
         }
     }
 
-    private fun addCertPreferences(certs: List<X509Certificate>) {
-        val context = requireContext()
-
-        prefNoCertificates.isVisible = certs.isEmpty()
-
-        for (i in (0 until categoryCertificates.size).reversed()) {
-            val p = categoryCertificates[i]
-
-            if (p.key.startsWith(PREF_CERT_PREFIX)) {
-                categoryCertificates.removePreference(p)
-            }
-        }
-
-        for ((i, cert) in certs.withIndex()) {
-            val p = Preference(context).apply {
-                key = PREF_CERT_PREFIX + i
-                isPersistent = false
-                title = getString(R.string.pref_certificate_name, (i + 1).toString())
-                summary = buildString {
-                    append(getString(R.string.pref_certificate_desc_subject,
-                        cert.subjectDN.toString()))
-                    append('\n')
-
-                    append(getString(R.string.pref_certificate_desc_serial,
-                        cert.serialNumber.toString(16)))
-                    append('\n')
-
-                    append(getString(R.string.pref_certificate_desc_type, cert.typeName))
-                }
-                isIconSpaceReserved = false
-            }
-
-            categoryCertificates.addPreference(p)
-        }
-    }
-
-    // Function to create the support file
     private fun createSupportFile(destUri: Uri) {
         // Show progress dialog FIRST before starting any work
         val progressDialog = MaterialAlertDialogBuilder(requireContext())
@@ -780,11 +953,9 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
                 val filesDir = LogLocation.directory(requireContext())
                 val logcatFile = File(filesDir, "logcat.log")
 
-                // Get PIDs for update_engine and pixelupdater
                 val updateEnginePid = Shell.cmd("ps -A | grep update_engine | grep -v grep | awk '{print $2}'").exec().out.firstOrNull()?.trim() ?: ""
                 val appPid = Shell.cmd("ps -A | grep ${BuildConfig.APPLICATION_ID} | grep -v grep | awk '{print $2}'").exec().out.firstOrNull()?.trim() ?: ""
 
-                // Get filtered logcat output
                 val command = "logcat -d -b all -v threadtime | grep -i -E '(update_engine|pixelupdater|PixelUpdater|${BuildConfig.APPLICATION_ID}" +
                         (if (updateEnginePid.isNotEmpty()) "|$updateEnginePid" else "") +
                         (if (appPid.isNotEmpty()) "|$appPid" else "") +
@@ -792,11 +963,9 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
 
                 Shell.cmd(command).exec()
 
-                // Create support.zip file
                 val timestamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
                 val filename = "pu_support_$timestamp.zip"
 
-                // Get the content resolver and try to create the file
                 val contentResolver = requireContext().contentResolver
                 val finalUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     try {
@@ -808,14 +977,12 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
                     destUri
                 }
 
-                // ZIP
                 contentResolver.openOutputStream(finalUri)?.use { outputStream ->
                     ZipOutputStream(BufferedOutputStream(outputStream)).use { zipOut ->
                         zipDirectory(filesDir, filesDir.name, zipOut)
                     }
                 }
 
-                // Show success message
                 withContext(Dispatchers.Main) {
                     progressDialog.dismiss()
                     Toast.makeText(
@@ -837,7 +1004,6 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
         }
     }
 
-    // zip directory function
     private fun zipDirectory(fileOrDir: File, path: String, zipOut: ZipOutputStream) {
         if (fileOrDir.isDirectory) {
             if (path.isNotEmpty()) {
@@ -856,7 +1022,7 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
                     val entry = ZipEntry(path)
                     zipOut.putNextEntry(entry)
                     BufferedInputStream(input).use { bufferedInput ->
-                        val buffer = ByteArray(8192) // Larger buffer for better performance
+                        val buffer = ByteArray(8192)
                         var len: Int
                         while (bufferedInput.read(buffer).also { len = it } > 0) {
                             zipOut.write(buffer, 0, len)
@@ -870,35 +1036,24 @@ class SettingsFragment : PreferenceFragmentCompat(), Preference.OnPreferenceClic
         }
     }
 
-    private val Certificate.typeName: String
-        get() = buildString {
-            append(type)
-            append(' ')
-            append(publicKey.algorithm)
-            val keyLength = publicKey.keyLength
-            if (keyLength >= 0) {
-                append(' ')
-                append(keyLength)
-            }
-        }
-
-    private val PublicKey.keyLength: Int
-        get() {
-            when (this) {
-                is RSAPublicKey -> return modulus.bitLength()
-                is ECPublicKey -> params?.order?.bitLength()?.let { return it }
-                is DSAPublicKey -> return if (params != null) {
-                    params.p.bitLength()
-                } else {
-                    y.bitLength()
-                }
-            }
-            return -1
-        }
-
     companion object {
         private const val DOCUMENTSUI_AUTHORITY = "com.android.externalstorage.documents"
-        private const val PREF_CERT_PREFIX = "certificate_"
+        private const val DOCUMENTSUI_PACKAGE = "com.android.documentsui"
+        private const val DOCUMENTSUI_ACTIVITY = "com.android.documentsui.files.FilesActivity"
+
+        /** Any-file MIME type: the only one generic file managers register for. */
+        private const val OCTET_STREAM = "application/octet-stream"
+
+        /**
+         * Directory MIME types that file managers ask for. DocumentsUI takes the
+         * SAF one; Material Files and similar declare all three.
+         */
+        private val DIRECTORY_MIME_TYPES = listOf(
+            "vnd.android.document/directory",
+            "resource/folder",
+            "inode/directory",
+        )
+
         private val TAG = SettingsFragment::class.java.simpleName
     }
 }

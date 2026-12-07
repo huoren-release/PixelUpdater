@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-FileCopyrightText: 2025 Pixel Updater contributors
+    SPDX-License-Identifier: GPL-3.0-only
+
+    The large title row. It is a normal list item, so it scrolls with the
+    content at the same speed as everything else; the fragment fades it out as
+    it goes under the top bar.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="@dimen/header_title_space">
+
+    <TextView
+        android:id="@android:id/title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="16dp"
+        android:layout_marginBottom="@dimen/header_title_gap"
+        android:textAppearance="@style/TextAppearance.PixelUpdater.ExpandedTitle" />
+</FrameLayout>

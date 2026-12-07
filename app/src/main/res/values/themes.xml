@@ -6,45 +6,111 @@
 -->
 <resources>
     <!--
-        The window background and the text colours are pinned here instead of
-        being inherited from the Material3 palette.
-
-        Material You (DynamicColors) applies a theme overlay to the activity from
-        onActivityPreCreated, which runs after the window background has already
-        been resolved from the base theme. When the overlay's day/night choice
-        disagrees with the base theme's (seen on Android 17), the window stays
-        light while every text view picks up the dark palette - near-white text
-        on a white background. Both are pinned to the same resource qualifier
-        here, and ThemeOverlay.PixelUpdater.Text is re-applied after the dynamic
-        colour overlay so the runtime overlay cannot win.
+        Stock Material 3 theme. Every colour and text style comes from the
+        Material 3 token set (and, on Android 12+, from the user's wallpaper
+        palette via DynamicColors), so nothing here is hard-coded per day/night
+        qualifier.
     -->
     <style name="Theme.PixelUpdater" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="switchPreferenceCompatStyle">@style/App.Widget.Material3.SwitchPreferenceCompat</item>
-        <item name="android:windowBackground">@color/pu_background</item>
-        <item name="android:colorBackground">@color/pu_background</item>
-        <item name="android:textColorPrimary">@color/pu_text_primary</item>
-        <item name="android:textColorSecondary">@color/pu_text_secondary</item>
-        <item name="android:textColorTertiary">@color/pu_text_secondary</item>
-        <item name="preferenceCategoryTitleTextColor">?attr/colorPrimary</item>
         <item name="preferenceTheme">@style/ThemeOverlay.PixelUpdater.Preference</item>
+        <!-- Pixel's Settings paints the window with surfaceContainer and the
+             cards with surfaceContainerHighest; colourBackground keeps anything
+             that is not covered by the root view in the same tone. -->
+        <item name="android:colorBackground">?attr/colorSurfaceContainer</item>
+        <!-- Also pin the window background: while an activity is recreated (a
+             language switch does that) the decor is drawn before any content,
+             and the platform default would flash black there. -->
+        <item name="android:windowBackground">?attr/colorSurfaceContainer</item>
+        <!-- Preference list dialogs are built with a plain AlertDialog.Builder, so
+             they follow this instead of materialAlertDialogTheme. Without it they
+             fall back to the platform dialog style. -->
+        <item name="alertDialogTheme">@style/ThemeOverlay.Material3.MaterialAlertDialog</item>
+        <!-- The fragment list is inflated with the activity theme, not with the
+             preference theme overlay, so this has to live here. -->
+        <item name="preferenceFragmentListStyle">@style/Widget.PixelUpdater.PreferenceFragmentList</item>
+        <item name="switchPreferenceCompatStyle">@style/App.Widget.Material3.SwitchPreferenceCompat</item>
     </style>
-    <style name="App.Widget.Material3.SwitchPreferenceCompat" parent="Preference.SwitchPreferenceCompat.Material" />
+
+    <!-- Rows are their own cards separated by a hairline gap, so no in-card
+         dividers either. -->
+    <style name="App.Widget.Material3.Preference" parent="Preference.Material">
+        <item name="android:layout">@layout/preference_material3</item>
+        <item name="allowDividerAbove">false</item>
+        <item name="allowDividerBelow">false</item>
+    </style>
+
+    <!-- ListPreference and friends take dialogPreferenceStyle, not preferenceStyle,
+         so they need the same row layout explicitly. -->
+    <style name="App.Widget.Material3.DialogPreference" parent="Preference.DialogPreference.Material">
+        <item name="android:layout">@layout/preference_material3</item>
+        <item name="allowDividerAbove">false</item>
+        <item name="allowDividerBelow">false</item>
+    </style>
+
+    <style name="App.Widget.Material3.PreferenceCategory" parent="Preference.Category.Material">
+        <item name="android:layout">@layout/preference_category_grouped</item>
+        <item name="allowDividerAbove">false</item>
+        <item name="allowDividerBelow">false</item>
+    </style>
+
+    <style name="App.Widget.Material3.SwitchPreferenceCompat" parent="Preference.SwitchPreferenceCompat.Material">
+        <item name="android:layout">@layout/preference_material3</item>
+        <item name="android:widgetLayout">@layout/preference_widget_material_switch</item>
+        <item name="allowDividerAbove">false</item>
+        <item name="allowDividerBelow">false</item>
+    </style>
 
     <!--
-        PreferenceFragmentCompat wraps its views in ?attr/preferenceTheme, whose
-        default (PreferenceThemeOverlay) hard-codes the category title to a fixed
-        teal that is dim on dark backgrounds. Follow the palette instead.
+        PreferenceFragmentCompat wraps its views in ?attr/preferenceTheme. The
+        default overlay hard-codes the category title to a fixed teal and uses
+        the legacy all-caps style, so point both at the Material 3 tokens.
     -->
     <style name="ThemeOverlay.PixelUpdater.Preference" parent="PreferenceThemeOverlay">
+        <item name="preferenceStyle">@style/App.Widget.Material3.Preference</item>
+        <item name="dialogPreferenceStyle">@style/App.Widget.Material3.DialogPreference</item>
+        <item name="preferenceCategoryStyle">@style/App.Widget.Material3.PreferenceCategory</item>
         <item name="preferenceCategoryTitleTextColor">?attr/colorPrimary</item>
+        <item name="preferenceCategoryTitleTextAppearance">@style/TextAppearance.PixelUpdater.PreferenceCategoryTitle</item>
     </style>
 
-    <!-- Re-applied in SettingsActivity after DynamicColors so text stays readable. -->
-    <style name="ThemeOverlay.PixelUpdater.Text" parent="">
-        <item name="android:colorBackground">@color/pu_background</item>
-        <item name="android:textColorPrimary">@color/pu_text_primary</item>
-        <item name="android:textColorSecondary">@color/pu_text_secondary</item>
-        <item name="android:textColorTertiary">@color/pu_text_secondary</item>
-        <item name="preferenceCategoryTitleTextColor">?attr/colorPrimary</item>
+    <style name="TextAppearance.PixelUpdater.PreferenceCategoryTitle" parent="TextAppearance.Material3.TitleSmall">
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <!-- Large top app bar title: a big headline that the collapsing toolbar
+         shrinks into the collapsed title size while the list scrolls. -->
+    <style name="TextAppearance.PixelUpdater.ExpandedTitle" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="android:textColor">?attr/colorOnSurface</item>
+        <item name="android:textFontWeight">600</item>
+    </style>
+
+    <style name="TextAppearance.PixelUpdater.CollapsedTitle" parent="TextAppearance.Material3.TitleLarge">
+        <item name="android:textColor">?attr/colorOnSurface</item>
+    </style>
+
+    <!-- Material 3 grouped cards: the cards are drawn by GroupedPreferenceDecoration,
+         so the list itself only keeps a little padding. -->
+    <style name="Widget.PixelUpdater.PreferenceFragmentList" parent="PreferenceFragmentList.Material">
+        <item name="android:paddingStart">0dp</item>
+        <item name="android:paddingEnd">0dp</item>
+        <item name="android:paddingTop">@dimen/header_list_top_padding</item>
+        <item name="android:paddingBottom">16dp</item>
+        <item name="android:clipToPadding">false</item>
+    </style>
+
+    <!-- Section label above a group of cards on the home page. Keeps the same
+         indent and colour as a preference category title. -->
+    <style name="Widget.PixelUpdater.SectionLabel" parent="Widget.AppCompat.TextView">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingStart">24dp</item>
+        <item name="android:paddingTop">20dp</item>
+        <item name="android:paddingEnd">16dp</item>
+        <item name="android:paddingBottom">8dp</item>
+        <item name="android:textAppearance">@style/TextAppearance.Material3.TitleSmall</item>
+        <item name="android:textColor">?attr/colorPrimary</item>
+        <item name="android:textAllCaps">false</item>
     </style>
 </resources>

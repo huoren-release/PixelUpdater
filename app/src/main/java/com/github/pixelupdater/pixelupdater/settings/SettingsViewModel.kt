@@ -56,52 +56,81 @@ class SettingsViewModel : ViewModel() {
         }
     }
 
+    /**
+     * All three probes below talk to the system or to a root shell, and a shell
+     * round trip takes long enough to be visible as a stutter, so they run off
+     * the main thread and only the result is published on it.
+     */
     fun refreshBootloaderStatus() {
-        val status = try {
-            val service = IOemLockService.Stub.asInterface(
-                ServiceManagerProxy.getServiceOrThrow("oem_lock"))
+        viewModelScope.launch {
+            val status = withContext(Dispatchers.IO) {
+                try {
+                    val service = IOemLockService.Stub.asInterface(
+                        ServiceManagerProxy.getServiceOrThrow("oem_lock"))
 
-            BootloaderStatus.Success(
-                service.isDeviceOemUnlocked,
-                service.isOemUnlockAllowedByCarrier,
-                service.isOemUnlockAllowedByUser,
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to query bootloader status", e)
-            BootloaderStatus.Failure(e.toSingleLineString())
+                    BootloaderStatus.Success(
+                        service.isDeviceOemUnlocked,
+                        service.isOemUnlockAllowedByCarrier,
+                        service.isOemUnlockAllowedByUser,
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to query bootloader status", e)
+                    BootloaderStatus.Failure(e.toSingleLineString())
+                }
+            }
+
+            _bootloaderStatus.update { status }
         }
-
-        _bootloaderStatus.update { status }
     }
 
     fun refreshMagiskStatus() {
-        val status = try {
-            val versionString = Shell.cmd("magisk -v").exec().out.first().split(":".toRegex()).first()
-            val versionCode = Shell.cmd("magisk -V").exec().out.first()
-            MagiskStatus.Success(
-                true,
-                "$versionString ($versionCode)"
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to query magisk status", e)
-            MagiskStatus.Failure(e.toSingleLineString())
-        }
+        viewModelScope.launch {
+            val status = withContext(Dispatchers.IO) {
+                try {
+                    // Only trust the output when the shell reports success: a failing
+                    // command still prints its "inaccessible or not found" error on the
+                    // first line, which used to end up as the version string.
+                    val version = Shell.cmd("magisk -v").exec()
 
-        _magiskStatus.update { status }
+                    if (!version.isSuccess || version.out.isEmpty()) {
+                        MagiskStatus.Success(false, null)
+                    } else {
+                        val versionString = version.out.first().substringBefore(':').trim()
+                        val versionCode = Shell.cmd("magisk -V").exec()
+                            .out.firstOrNull()?.trim()
+                            ?.takeIf { it.isNotEmpty() }
+
+                        MagiskStatus.Success(
+                            true,
+                            if (versionCode != null) "$versionString ($versionCode)" else versionString,
+                        )
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to query magisk status", e)
+                    MagiskStatus.Failure(e.toSingleLineString())
+                }
+            }
+
+            _magiskStatus.update { status }
+        }
     }
 
     fun refreshVbmetaStatus() {
-        val status = try {
-            val flags = UpdaterThread.getVbmetaFlags(active = true)!!.toInt()
-            VbmetaStatus.Success(
-                VbmetaStatus.PatchState.values()[flags]
-            )
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to query vbmeta status", e)
-            VbmetaStatus.Failure(e.toSingleLineString())
-        }
+        viewModelScope.launch {
+            val status = withContext(Dispatchers.IO) {
+                try {
+                    val flags = UpdaterThread.getVbmetaFlags(active = true)!!.toInt()
+                    VbmetaStatus.Success(
+                        VbmetaStatus.PatchState.values()[flags]
+                    )
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to query vbmeta status", e)
+                    VbmetaStatus.Failure(e.toSingleLineString())
+                }
+            }
 
-        _vbmetaStatus.update { status }
+            _vbmetaStatus.update { status }
+        }
     }
 
     fun setVbmetaStatus(status: VbmetaStatus) = _vbmetaStatus.update { status }

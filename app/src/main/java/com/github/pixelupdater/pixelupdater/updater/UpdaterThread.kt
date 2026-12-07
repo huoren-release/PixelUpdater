@@ -1452,32 +1452,18 @@ class UpdaterThread(
 
         Log.d(TAG, "Checking if Magisk is installed on inactive slot")
 
-        // First try normal check which may fail for init_boot partitions
-        val standardCheck = checkBoot()
-        if (standardCheck) {
-            Log.d(TAG, "Magisk detected through standard check")
+        // magiskboot is the only trustworthy answer: it actually unpacks the
+        // image and asks whether the ramdisk carries the Magisk patch. The
+        // strings scan below matches the literal text "Magisk" anywhere in the
+        // first blocks, which also hits images that were never patched, and
+        // skipping a required patch leaves the new slot without root.
+        if (checkBoot()) {
+            Log.d(TAG, "Magisk detected in the inactive slot")
             return true
         }
 
-        Log.d(TAG, "Standard check failed, trying direct detection")
-
-        // Direct detection on both boot and init_boot partitions (init_boot prioritized)
-        val slot = SystemPropertiesProxy.get("ro.boot.slot_suffix")
-        val target = if (slot == "_a") "_b" else "_a"
-
-        val result = Shell.cmd(
-            "for PART in init_boot$target boot$target; do " +
-            "  if [ -e /dev/block/by-name/\$PART ]; then " +
-            "    dd if=/dev/block/by-name/\$PART bs=4096 count=10 2>/dev/null | " +
-            "    strings | grep -q 'Magisk' && echo \"found_magisk_in_\$PART\" || echo \"not_found_in_\$PART\"; " +
-            "  fi; " +
-            "done"
-        ).exec()
-
-        val output = result.out.joinToString("\n")
-        Log.d(TAG, "Direct detection results: $output")
-
-        return output.contains("found_magisk")
+        Log.d(TAG, "No Magisk patch found in the inactive slot")
+        return false
     }
 
     // https://github.com/topjohnwu/Magisk/blob/v26.3/app/src/main/java/com/topjohnwu/magisk/core/tasks/MagiskInstaller.kt#L78-L94
@@ -1991,6 +1977,45 @@ class UpdaterThread(
 
     companion object {
         private val TAG = UpdaterThread::class.java.simpleName
+
+        /**
+         * Status of update_engine right now, or `null` when the service cannot
+         * be reached. The home page uses it to tell "an update is installed and
+         * waiting for a reboot" apart from "there is something to install".
+         *
+         * This binds a callback and waits for the first status, so it must not
+         * be called on the main thread.
+         */
+        fun currentEngineStatusSafe(): Int? {
+            return try {
+                val binder = ServiceManagerProxy.getServiceOrThrow("android.os.UpdateEngineService")
+                val updateEngine = IUpdateEngine.Stub.asInterface(binder)
+                getCurrentEngineStatus(updateEngine).takeIf { it >= 0 }
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to query the update engine status", e)
+                null
+            }
+        }
+
+        /**
+         * Version string of the update that a previous check cached, or `null`
+         * when nothing is pending. Used by the home page to show the new version
+         * in the install dialog without re-parsing the cache itself.
+         */
+        fun cachedUpdateVersion(prefs: Preferences): String? {
+            if (prefs.otaCache.isEmpty()) {
+                return null
+            }
+
+            return try {
+                Json.decodeFromString<List<CheckUpdateResult>>(prefs.otaCache)
+                    .firstOrNull()
+                    ?.version
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to parse the cached update", e)
+                null
+            }
+        }
 
         private const val OTA_SERVER_URL = "https://developers.google.com/android/ota"
         private const val OTA_SERVER_COOKIE = "devsite_wall_acks=nexus-image-tos,nexus-ota-tos"

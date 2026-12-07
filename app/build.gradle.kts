@@ -6,7 +6,6 @@
  * Based on BCR code.
  */
 
-import com.android.build.gradle.internal.api.BaseVariantOutputImpl
 import com.google.protobuf.gradle.proto
 import org.eclipse.jgit.api.ArchiveCommand
 import org.eclipse.jgit.api.Git
@@ -18,7 +17,6 @@ import java.io.InputStreamReader
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.protobuf)
@@ -115,7 +113,7 @@ fun getVersionName(git: Git, triple: VersionTriple): String {
 }
 
 fun getSelectedDevice(): String {
-    val adbExecutable = android.adbExecutable
+    val adbExecutable = androidComponents.sdkComponents.adb.get().asFile
 
     // Retrieve the target device serial number from the command line
     val targetDeviceSerialFromCommandLine = project.findProperty("s") as String?
@@ -149,19 +147,20 @@ val gitVersionName = getVersionName(git, gitVersionTriple)
 val gitBranch = git.repository.branch
 
 val projectUrl = "https://github.com/huoren-release/PixelUpdater"
+val applicationIdValue = "com.github.pixelupdater.pixelupdater"
 
 val extraDir = layout.buildDirectory.map { it.dir("extra") }
 val archiveDir = extraDir.map { it.dir("archive") }
 
 android {
-    namespace = "com.github.pixelupdater.pixelupdater"
+    namespace = applicationIdValue
 
-    compileSdk = 36
-    buildToolsVersion = "36.0.0"
-    ndkVersion = "29.0.14206865"
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
+    ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "com.github.pixelupdater.pixelupdater"
+        applicationId = applicationIdValue
         minSdk = 33
         targetSdk = 36
         versionCode = gitVersionCode
@@ -173,13 +172,14 @@ android {
         }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "PROJECT_URL_AT_COMMIT",
-            "\"${projectUrl}/tree/${gitVersionTriple.third.name}\"")
+        // Local commits are never pushed, so a per-commit link would 404. The
+        // version row opens the project itself.
+        buildConfigField("String", "PROJECT_URL", "\"$projectUrl\"")
     }
     sourceSets {
         getByName("main") {
             assets {
-                srcDir(archiveDir)
+                directories.add(layout.buildDirectory.dir("extra/archive").get().asFile.absolutePath)
             }
             proto {
                 srcDir(File(rootDir, "protobuf"))
@@ -263,10 +263,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.preference.ktx)
-    implementation(libs.bouncycastle.pkix)
-    implementation(libs.bouncycastle.prov)
     implementation(libs.jsoup)
-    implementation(libs.jsr305)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.libsu.core)
     implementation(libs.material)
@@ -297,223 +294,215 @@ val archive = tasks.register("archive") {
     }
 }
 
-android.applicationVariants.all {
-    val variant = this
-    val capitalized = variant.name.replaceFirstChar { it.uppercase() }
-    val variantDir = extraDir.map { it.dir(variant.name) }
+// AGP 9 removed the legacy variant API, so the packaging tasks are plain,
+// variant-independent tasks that read the fixed release build outputs.
+tasks.named("preBuild").configure {
+    dependsOn(archive)
+}
 
-    // https://stackoverflow.com/a/60849081/434343
-    outputs.all {
-        val output = this as BaseVariantOutputImpl
-        if (output.outputFileName == "${project.name}-${variant.name}.apk") {
-            output.outputFileName = "${rootProject.name}.apk"
+val releaseWorkDir = extraDir.map { it.dir("release") }
+val releaseApkDir = layout.buildDirectory.dir("outputs/apk/release")
+val releaseZipName = "${rootProject.name}-${gitVersionName}-release.zip"
+
+val modulePropRelease = tasks.register("modulePropRelease") {
+    inputs.property("projectUrl", projectUrl)
+    inputs.property("gitBranch", gitBranch)
+    inputs.property("rootProject.name", rootProject.name)
+    inputs.property("applicationId", applicationIdValue)
+    inputs.property("versionCode", gitVersionCode)
+    inputs.property("versionName", gitVersionName)
+
+    val outputFile = releaseWorkDir.map { it.file("module.prop") }
+    outputs.file(outputFile)
+
+    doLast {
+        val props = LinkedHashMap<String, String>()
+        props["id"] = applicationIdValue
+        props["name"] = rootProject.name
+        props["version"] = gitVersionName
+        props["versionCode"] = gitVersionCode.toString()
+        props["author"] = "Pixel Updater contributors"
+        props["description"] = "Pixel OTA updater"
+        props["updateJson"] = "${projectUrl}/raw/update-links/release.json"
+
+        outputFile.get().asFile.writeText(
+            props.map { "${it.key}=${it.value}" }.joinToString("\n"))
+    }
+}
+
+val permissionsXmlRelease = tasks.register("permissionsXmlRelease") {
+    inputs.property("applicationId", applicationIdValue)
+
+    val outputFile = releaseWorkDir.map { it.file("privapp-permissions-${applicationIdValue}.xml") }
+    outputs.file(outputFile)
+
+    doLast {
+        outputFile.get().asFile.writeText("""
+            <?xml version="1.0" encoding="utf-8"?>
+            <permissions>
+                <privapp-permissions package="${applicationIdValue}">
+                    <permission name="android.permission.ACCESS_CACHE_FILESYSTEM" />
+                    <permission name="android.permission.MANAGE_CARRIER_OEM_UNLOCK_STATE" />
+                    <permission name="android.permission.MANAGE_USER_OEM_UNLOCK_STATE" />
+                    <permission name="android.permission.READ_OEM_UNLOCK_STATE" />
+                    <permission name="android.permission.REBOOT" />
+                </privapp-permissions>
+            </permissions>
+        """.trimIndent())
+    }
+}
+
+val configXmlRelease = tasks.register("configXmlRelease") {
+    inputs.property("applicationId", applicationIdValue)
+
+    val outputFile = releaseWorkDir.map { it.file("config-${applicationIdValue}.xml") }
+    outputs.file(outputFile)
+
+    doLast {
+        outputFile.get().asFile.writeText("""
+            <?xml version="1.0" encoding="utf-8"?>
+            <config>
+                <allow-in-power-save package="${applicationIdValue}" />
+                <hidden-api-whitelisted-app package="${applicationIdValue}" />
+            </config>
+        """.trimIndent())
+    }
+}
+
+val zipRelease = tasks.register<Zip>("zipRelease") {
+    inputs.property("rootProject.name", rootProject.name)
+    inputs.property("applicationId", applicationIdValue)
+    inputs.property("versionName", gitVersionName)
+
+    archiveFileName.set(releaseZipName)
+    destinationDirectory.set(layout.buildDirectory.dir("distributions/release"))
+
+    // Make the zip byte-for-byte reproducible (note that the APK is still not reproducible)
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+
+    dependsOn("assembleRelease")
+
+    from(modulePropRelease.map { it.outputs })
+    from(permissionsXmlRelease.map { it.outputs }) {
+        into("system/etc/permissions")
+    }
+    from(configXmlRelease.map { it.outputs }) {
+        into("system/etc/sysconfig")
+    }
+    from(releaseApkDir) {
+        include("*.apk")
+        into("system/priv-app/${rootProject.name}")
+        // Ensure consistent APK naming in zip file
+        rename { "${rootProject.name}.apk" }
+    }
+
+    val moduleDir = File(projectDir, "module")
+
+    for (script in arrayOf("update-binary", "updater-script")) {
+        from(File(moduleDir, script)) {
+            into("META-INF/com/google/android")
         }
     }
 
-    variant.preBuildProvider.configure {
-        dependsOn(archive)
+    from(File(moduleDir, "boot_common.sh"))
+    from(File(moduleDir, "customize.sh"))
+    from(File(moduleDir, "post-fs-data.sh"))
+    from(File(moduleDir, "uninstall.sh"))
+
+    from(File(rootDir, "LICENSE"))
+    from(File(rootDir, "README.md"))
+}
+
+tasks.register("signReleaseZip") {
+    dependsOn(zipRelease)
+    val output = zipRelease.get().outputs.files.singleFile
+    val sig = File("$output.sig")
+    doLast {
+        if (sig.exists()) {
+            sig.delete()
+        }
+        providers.exec {
+            commandLine("ssh-keygen", "-Y", "sign", "-f", System.getenv("SIGNING_KEY"), "-P", System.getenv("SIGNING_KEY_PASSPHRASE"), "-n", "file", output)
+        }.result.get()
     }
+}
 
-    val moduleProp = tasks.register("moduleProp${capitalized}") {
-        inputs.property("projectUrl", projectUrl)
-        inputs.property("gitBranch", gitBranch)
-        inputs.property("rootProject.name", rootProject.name)
-        inputs.property("variant.applicationId", variant.applicationId)
-        inputs.property("variant.name", variant.name)
-        inputs.property("variant.versionCode", variant.versionCode)
-        inputs.property("variant.versionName", variant.versionName)
+tasks.register("pushReleaseApp") {
+    inputs.property("rootProject.name", rootProject.name)
+    inputs.property("applicationId", applicationIdValue)
 
-        val outputFile = variantDir.map { it.file("module.prop") }
-        outputs.file(outputFile)
+    dependsOn("assembleRelease")
 
-        doLast {
-            val props = LinkedHashMap<String, String>()
-            props["id"] = variant.applicationId
-            props["name"] = rootProject.name
-            props["version"] = variant.versionName
-            props["versionCode"] = variant.versionCode.toString()
-            props["author"] = "Pixel Updater contributors"
-            props["description"] = "Pixel OTA updater"
-            props["updateJson"] = "${projectUrl}/raw/update-links/${variant.name}.json"
+    doLast {
+        val apk = releaseApkDir.get().asFile.listFiles()
+            ?.firstOrNull { it.name.endsWith(".apk") }
+            ?: throw IllegalStateException("No release APK found in ${releaseApkDir.get().asFile}")
 
-            outputFile.get().asFile.writeText(
-                props.map { "${it.key}=${it.value}" }.joinToString("\n"))
-        }
+        val selectedDevice = getSelectedDevice()
+        providers.exec {
+            commandLine(androidComponents.sdkComponents.adb.get().asFile, "-s", selectedDevice, "push", apk, "/data/local/tmp")
+        }.result.get()
+        providers.exec {
+            commandLine(androidComponents.sdkComponents.adb.get().asFile, "-s", selectedDevice, "shell", "su", "-c", "cp", "/data/local/tmp/${apk.name}", "/data/adb/modules/${applicationIdValue}/system/priv-app/${rootProject.name}")
+        }.result.get()
+        providers.exec {
+            commandLine(androidComponents.sdkComponents.adb.get().asFile, "-s", selectedDevice, "shell", "am", "force-stop", applicationIdValue)
+        }.result.get()
+        providers.exec {
+            commandLine(androidComponents.sdkComponents.adb.get().asFile, "-s", selectedDevice, "shell", "am", "start", "-n", "${applicationIdValue}/${applicationIdValue}.settings.SettingsActivity")
+        }.result.get()
     }
+}
 
-    val permissionsXml = tasks.register("permissionsXml${capitalized}") {
-        inputs.property("variant.applicationId", variant.applicationId)
-
-        val outputFile = variantDir.map { it.file("privapp-permissions-${variant.applicationId}.xml") }
-        outputs.file(outputFile)
-
-        doLast {
-            outputFile.get().asFile.writeText("""
-                <?xml version="1.0" encoding="utf-8"?>
-                <permissions>
-                    <privapp-permissions package="${variant.applicationId}">
-                        <permission name="android.permission.ACCESS_CACHE_FILESYSTEM" />
-                        <permission name="android.permission.MANAGE_CARRIER_OEM_UNLOCK_STATE" />
-                        <permission name="android.permission.MANAGE_USER_OEM_UNLOCK_STATE" />
-                        <permission name="android.permission.READ_OEM_UNLOCK_STATE" />
-                        <permission name="android.permission.REBOOT" />
-                    </privapp-permissions>
-                </permissions>
-            """.trimIndent())
-        }
+tasks.register("pushReleaseZip") {
+    dependsOn(zipRelease)
+    val output = zipRelease.get().outputs.files.singleFile
+    doLast {
+        val selectedDevice = getSelectedDevice()
+        providers.exec {
+            println("Pushing ${output.name} to /data/local/tmp on device $selectedDevice ...")
+            commandLine(androidComponents.sdkComponents.adb.get().asFile, "-s", selectedDevice, "push", output, "/data/local/tmp")
+        }.result.get()
     }
+}
 
-    val configXml = tasks.register("configXml${capitalized}") {
-        inputs.property("variant.applicationId", variant.applicationId)
-
-        val outputFile = variantDir.map { it.file("config-${variant.applicationId}.xml") }
-        outputs.file(outputFile)
-
-        doLast {
-            outputFile.get().asFile.writeText("""
-                <?xml version="1.0" encoding="utf-8"?>
-                <config>
-                    <allow-in-power-save package="${variant.applicationId}" />
-                    <hidden-api-whitelisted-app package="${variant.applicationId}" />
-                </config>
-            """.trimIndent())
-        }
+tasks.register("flashRelease") {
+    dependsOn("pushReleaseZip")
+    val output = zipRelease.get().outputs.files.singleFile
+    doLast {
+        val selectedDevice = getSelectedDevice()
+        providers.exec {
+            println("Flashing ${output.name} to device $selectedDevice ...")
+            commandLine(androidComponents.sdkComponents.adb.get().asFile, "-s", selectedDevice, "shell", "su", "-c", "magisk --install-module /data/local/tmp/${output.name}")
+        }.result.get()
+        providers.exec {
+            println("Rebooting device $selectedDevice ...")
+            commandLine(androidComponents.sdkComponents.adb.get().asFile, "-s", selectedDevice, "reboot")
+        }.result.get()
     }
+}
 
-    tasks.register<Zip>("zip${capitalized}") {
-        inputs.property("rootProject.name", rootProject.name)
-        inputs.property("variant.applicationId", variant.applicationId)
-        inputs.property("variant.name", variant.name)
-        inputs.property("variant.versionName", variant.versionName)
+tasks.register("updateJsonRelease") {
+    inputs.property("projectUrl", projectUrl)
+    inputs.property("rootProject.name", rootProject.name)
+    inputs.property("versionCode", gitVersionCode)
+    inputs.property("versionName", gitVersionName)
 
-        archiveFileName.set("${rootProject.name}-${variant.versionName}-${variant.name}.zip")
-        // Force instantiation of old value or else this will cause infinite recursion
-        destinationDirectory.set(destinationDirectory.dir(variant.name).get())
+    val outputDir = layout.buildDirectory.dir("distributions").get().asFile
+    val jsonFile = File(outputDir, "release.json")
 
-        // Make the zip byte-for-byte reproducible (note that the APK is still not reproducible)
-        isPreserveFileTimestamps = false
-        isReproducibleFileOrder = true
+    outputs.file(jsonFile)
 
-        dependsOn.add(variant.assembleProvider)
+    doLast {
+        val root = JSONObject()
+        root.put("version", gitVersionName)
+        root.put("versionCode", gitVersionCode)
+        root.put("zipUrl", "${projectUrl}/releases/download/${gitVersionName}/${releaseZipName}")
+        root.put("changelog", "${projectUrl}/raw/update-links/changelog.md")
 
-        from(moduleProp.map { it.outputs })
-        from(permissionsXml.map { it.outputs }) {
-            into("system/etc/permissions")
-        }
-        from(configXml.map { it.outputs }) {
-            into("system/etc/sysconfig")
-        }
-        from(variant.outputs.map { it.outputFile }) {
-            into("system/priv-app/${rootProject.name}")
-            // Ensure consistent APK naming in zip file
-            rename { "${rootProject.name}.apk" }
-        }
-
-        val moduleDir = File(projectDir, "module")
-
-        for (script in arrayOf("update-binary", "updater-script")) {
-            from(File(moduleDir, script)) {
-                into("META-INF/com/google/android")
-            }
-        }
-
-        from(File(moduleDir, "boot_common.sh"))
-        from(File(moduleDir, "customize.sh"))
-        from(File(moduleDir, "post-fs-data.sh"))
-        from(File(moduleDir, "uninstall.sh"))
-
-        from(File(rootDir, "LICENSE"))
-        from(File(rootDir, "README.md"))
-    }
-
-    tasks.register("sign${capitalized}Zip") {
-        dependsOn.add("zip${capitalized}")
-        val output = tasks.named("zip${capitalized}").get().outputs.files.singleFile
-        val sig = File("$output.sig")
-        doLast {
-            if (sig.exists()) {
-                sig.delete()
-            }
-            providers.exec {
-                commandLine("ssh-keygen", "-Y", "sign", "-f", System.getenv("SIGNING_KEY"), "-P", System.getenv("SIGNING_KEY_PASSPHRASE"), "-n", "file", output)
-            }.result.get()
-        }
-    }
-
-    tasks.register("push${capitalized}App") {
-        inputs.property("rootProject.name", rootProject.name)
-        inputs.property("variant.applicationId", variant.applicationId)
-
-        dependsOn.add(variant.assembleProvider)
-
-        val output = variant.outputs.map { it.outputFile }[0]
-        doLast {
-            val selectedDevice = getSelectedDevice()
-            providers.exec {
-                commandLine(android.adbExecutable, "-s", selectedDevice, "push", output, "/data/local/tmp")
-            }.result.get()
-            providers.exec {
-                commandLine(android.adbExecutable, "-s", selectedDevice, "shell", "su", "-c", "cp", "/data/local/tmp/${output.name}", "/data/adb/modules/${variant.applicationId}/system/priv-app/${rootProject.name}")
-            }.result.get()
-            providers.exec {
-                commandLine(android.adbExecutable, "-s", selectedDevice, "shell", "am", "force-stop", variant.applicationId)
-            }.result.get()
-            providers.exec {
-                commandLine(android.adbExecutable, "-s", selectedDevice, "shell", "am", "start", "-n", "${variant.applicationId}/${variant.applicationId}.settings.SettingsActivity")
-            }.result.get()
-        }
-    }
-
-    tasks.register("push${capitalized}Zip") {
-        dependsOn.add("zip${capitalized}")
-        val output = tasks.named("zip${capitalized}").get().outputs.files.singleFile
-        doLast {
-            val selectedDevice = getSelectedDevice()
-            providers.exec {
-                println("Pushing ${output.name} to /data/local/tmp on device $selectedDevice ...")
-                commandLine(android.adbExecutable, "-s", selectedDevice, "push", output, "/data/local/tmp")
-            }.result.get()
-        }
-    }
-
-    tasks.register("flash${capitalized}") {
-        dependsOn.add("push${capitalized}Zip")
-        val output = tasks.named("zip${capitalized}").get().outputs.files.singleFile
-        doLast {
-            val selectedDevice = getSelectedDevice()
-            providers.exec {
-                println("Flashing ${output.name} to device $selectedDevice ...")
-                commandLine(android.adbExecutable, "-s", selectedDevice, "shell", "su", "-c", "magisk --install-module /data/local/tmp/${output.name}")
-            }.result.get()
-            providers.exec {
-                println("Rebooting device $selectedDevice ...")
-                commandLine(android.adbExecutable, "-s", selectedDevice, "reboot")
-            }.result.get()
-        }
-    }
-
-    tasks.register("updateJson${capitalized}") {
-        inputs.property("projectUrl", projectUrl)
-        inputs.property("rootProject.name", rootProject.name)
-        inputs.property("variant.name", variant.name)
-        inputs.property("variant.versionCode", variant.versionCode)
-        inputs.property("variant.versionName", variant.versionName)
-
-        val outputDir = tasks.named("zip${capitalized}").get().outputs.files.singleFile.parentFile.parentFile
-        val jsonFile = File(outputDir, "${variant.name}.json")
-
-        outputs.file(jsonFile)
-
-        doLast {
-            val root = JSONObject()
-            root.put("version", variant.versionName)
-            root.put("versionCode", variant.versionCode)
-            root.put("zipUrl", "${projectUrl}/releases/download/${variant.versionName}/${rootProject.name}-${variant.versionName}-${variant.name}.zip")
-            root.put("changelog", "${projectUrl}/raw/update-links/changelog.md")
-
-            jsonFile.writer().use {
-                root.write(it, 4, 0)
-            }
+        jsonFile.writer().use {
+            root.write(it, 4, 0)
         }
     }
 }

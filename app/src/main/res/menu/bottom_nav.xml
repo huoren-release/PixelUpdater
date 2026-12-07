@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-FileCopyrightText: 2025 Pixel Updater contributors
+    SPDX-License-Identifier: GPL-3.0-only
+-->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/page_home"
+        android:icon="@drawable/ic_home"
+        android:title="@string/page_home" />
+
+    <item
+        android:id="@+id/page_logs"
+        android:icon="@drawable/ic_logs"
+        android:title="@string/page_logs" />
+
+    <item
+        android:id="@+id/page_settings"
+        android:icon="@drawable/ic_settings"
+        android:title="@string/page_settings" />
+</menu>

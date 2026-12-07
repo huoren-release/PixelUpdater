@@ -1,51 +1,50 @@
-# Pixel Updater Fork
+# Pixel Updater
 
-本仓库 fork 自 [PixelUpdater/PixelUpdater](https://github.com/PixelUpdater/PixelUpdater)（其本身 fork 自 [Custota](https://github.com/chenxiaolong/Custota)），沿用原项目 **GPL-3.0** 协议，原 [LICENSE](LICENSE) 完整保留，各源文件版权头未改动。
+Pixel Updater 是一个用于安装 Android A/B OTA 更新的应用。更新包取自 Google 的 OTA 服务器，
+也可以使用自定义的 OTA 地址或本地 OTA 文件。
 
-以下为相对上游 PixelUpdater/PixelUpdater（fork 基点 `9304cb8`）的全部修改：
+它以 root 管理器模块的形式安装（Magisk / KernelSU / APatch），以便作为系统应用运行。
 
-## 新增：从本地 zip 安装 OTA
+## 功能
 
-- 支持通过系统文件选择器选择本地 OTA zip 直接安装
-- 优先零复制：直接使用 content provider 返回的 fd 传给 `applyPayloadFd`，不再整包复制
-- 不支持零复制时降级为整包复制，复制为原子操作，中断不会留下损坏的包
-- 修复 DirectFdSource 中 FileInputStream 引用被提前回收导致 fd 失效的问题
-- 设置中增加管理入口：可清除已选本地文件、恢复网络更新
-- app 重启后清除本地文件选择，回落到配置的 OTA URL
+- 支持暂停、继续和取消更新
+- 支持跳过 OTA 的可选安装后脚本，以缩短安装时间
+- 支持从 Google OTA 服务器、自定义 OTA 地址或本地 OTA 文件安装
+- 安装完成后默认对第二槽位应用 Magisk 补丁
+- 可修补 verity 与验证启动标志，也可只禁用 Verity（默认关闭）
+- 支持后台定期检查更新与通知提醒
 
-## 修复：从 URL 安装
+## 要求
 
-- 切换 OTA 来源（URL / 本地文件）时立即作废已缓存的检查结果
-- 从 OTA metadata 的 postcondition 解析友好版本号用于显示
-- 修复版本号格式化字符串在 root shell 中变量被吞的问题
+- 设备为 Google Pixel，且支持 A/B 更新
+- Android 13 及以上系统
+- 已安装 Magisk / KernelSU / APatch（KernelSU 与 APatch 不支持更新后自动修补）
 
-## 修复：兼容性与构建
+## 使用
 
-- 跳过缺失的 dm-verity care map：Android 17 Q3+ 的 OTA 包不再包含 care_map.pb
-- 发布构建使用本地 keystore 自动签名
+1. 从 [Releases](https://github.com/huoren-release/PixelUpdater/releases/latest) 下载最新的模块 zip，在 Magisk / KernelSU / APatch 中刷入
+2. 重启后打开 Pixel Updater
+3. 首页可手动检查更新；在设置中可将更新来源改为自定义 OTA 地址或本地 OTA 文件
 
-## 修复：日志写入失败导致更新线程崩溃
+## 限制
 
-以特权系统应用（`/system/priv-app/PixelUpdater`）安装时，`getExternalFilesDir()`
-返回的 `/storage/emulated/0/Android/data/…/files` 可能属于其他 UID，在其中打开文件会
-`EACCES`。此前 `ProcessBuilder("logcat").redirectOutput(log)` 直接抛
-`IOException: Cannot run program "logcat": … open failed: EACCES`，整个更新线程随之崩溃。
+- 不支持增量（incremental）OTA
+- 不支持预先下载更新包再择时安装：更新以流式方式下载并写入，两者同时进行
+- vbmeta 相关选项会影响设备的验证启动状态，设置不当可能导致无法正常启动
 
-- 新增 `LogLocation`：先探测外部目录可写（创建并删除探针文件），不可写时退到应用内部
-  `filesDir/logs`；写入点（`check/install/…​.log`、`magisk.log`、`crash.log`、支持包 logcat）统一走它
-- 日志只是诊断信息：`logcat` 启动失败改为记录警告并继续更新，不再中断流程
-- 崩溃处理器写 `crash.log` 失败不再影响原始异常上报
-- "打开日志目录"在退到内部存储时改为提示实际路径，不再 `getExternalFilesDir(null)!!` 空断言
-- `Failed to get magic` 日志补充失败设备路径与命令输出
+## 上游与本仓库
 
-## 试图修复：OTA 后自动修补 Magisk（尚未在真机完整验证）
+本仓库 fork 自 [PixelUpdater/PixelUpdater](https://github.com/PixelUpdater/PixelUpdater)
+（后者 fork 自 [chenxiaolong/Custota](https://github.com/chenxiaolong/Custota)），
+沿用 **GPL-3.0** 协议，原 `LICENSE` 与各源文件版权头完整保留。
 
-原实现在系统更新安装后修补对侧槽位 boot 镜像时，存在"报告成功但重启后无 root"的静默失败：
+相对上游的改动：
 
-- 补齐官方 Magisk app 的 root shell 环境（`PATH`、`MAGISKTMP`），消除 `install_magisk` 末尾 `copy_preinit_files` 步骤的假失败
-- `install_magisk` 改在隔离子 shell 中运行，其 `exit 1` 不再杀死 app 的常驻 root shell；目标槽位缺失时从 `getprop ro.boot.slot_suffix` 重新推导
-- 不再信任脚本退出码或输出字符串：刷写后用 magiskboot 实际检查对侧槽位 boot 镜像是否包含 Magisk 补丁
+- 支持本地 OTA 文件安装，并保留自定义 OTA 地址与官方来源
+- Magisk 补丁改为在刷写后实际校验槽位镜像，不再仅依据脚本输出判定成功
+- 日志写入失败不再中断更新流程
+- 适配 Android 17 Q3 及之后不再包含 care map 的 OTA 包
+- 工具链升级至 AGP 9 / compileSdk 37
+- 界面改为标准 Material 3
 
-## 安装
-
-在 Magisk app 中刷入 [最新 Release](https://github.com/huoren-release/PixelUpdater/releases/latest) 的 Module zip。
+逐条明细见 [CHANGES.md](CHANGES.md)。

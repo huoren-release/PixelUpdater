@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-FileCopyrightText: 2025 Pixel Updater contributors
+    SPDX-FileCopyrightText: 2023 Andrew Gunnerson
+    SPDX-FileContributor: Modified by Pixel Updater contributors
+    SPDX-License-Identifier: GPL-3.0-only
+
+    Everything that is not part of the home page lives here. The version row is
+    deliberately last.
+-->
+<PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <!-- Root state lives here rather than on the home page: two rows, each its
+         own card, separated by the window background showing through. The
+         category title gives the pair the same small heading the other groups
+         have instead of starting the page with a bare card. -->
+    <PreferenceCategory
+        app:title="@string/home_module_status_name"
+        app:iconSpaceReserved="false">
+
+        <com.github.pixelupdater.pixelupdater.view.StatusRowPreference
+            app:key="root_module_row"
+            app:layout="@layout/preference_status_row"
+            app:title="@string/home_module_status_name"
+            app:icon="@drawable/ic_magisk_status"
+            app:iconSpaceReserved="true"
+            app:selectable="false" />
+
+        <com.github.pixelupdater.pixelupdater.view.StatusRowPreference
+            app:key="root_magisk_row"
+            app:layout="@layout/preference_status_row"
+            app:title="@string/pref_magisk_status_name"
+            app:icon="@drawable/ic_magisk_status"
+            app:iconSpaceReserved="true"
+            app:selectable="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/pref_header_general"
+        app:iconSpaceReserved="false">
+
+        <ListPreference
+            app:key="language"
+            app:defaultValue="zh-CN"
+            app:title="@string/pref_language_name"
+            app:summary="@string/pref_language_desc"
+            app:entries="@array/pref_language_entries"
+            app:entryValues="@array/pref_language_entry_values"
+            app:useSimpleSummaryProvider="true"
+            app:icon="@drawable/ic_language"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="automatic_check"
+            app:defaultValue="true"
+            app:title="@string/pref_automatic_check_name"
+            app:summary="@string/pref_automatic_check_desc"
+            app:icon="@drawable/ic_automatic_check"
+            app:iconSpaceReserved="true" />
+
+        <ListPreference
+            app:key="notification_frequency"
+            app:dependency="automatic_check"
+            app:defaultValue="daily"
+            app:title="@string/pref_notification_frequency_name"
+            app:summary="@string/pref_notification_frequency_desc"
+            app:entries="@array/pref_notification_frequency_entries"
+            app:entryValues="@array/pref_notification_frequency_entry_values"
+            app:useSimpleSummaryProvider="true"
+            app:icon="@drawable/ic_notification_frequency"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="unmetered_only"
+            app:defaultValue="true"
+            app:title="@string/pref_unmetered_only_name"
+            app:summary="@string/pref_unmetered_only_desc"
+            app:icon="@drawable/ic_unmetered_only"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="battery_not_low"
+            app:defaultValue="true"
+            app:title="@string/pref_battery_not_low_name"
+            app:summary="@string/pref_battery_not_low_desc"
+            app:icon="@drawable/ic_battery_not_low"
+            app:iconSpaceReserved="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/pref_header_install"
+        app:iconSpaceReserved="false">
+
+        <Preference
+            app:key="ota_url"
+            app:persistent="false"
+            app:title="@string/pref_ota_url_name"
+            app:summary="@string/pref_ota_url_desc_none"
+            app:icon="@drawable/ic_ota_url"
+            app:iconSpaceReserved="true" />
+
+        <Preference
+            app:key="ota_local_file"
+            app:persistent="false"
+            app:title="@string/pref_ota_local_name"
+            app:summary="@string/pref_ota_local_desc_none"
+            app:icon="@drawable/ic_ota_local_file"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="use_beta_channel"
+            app:defaultValue="false"
+            app:title="@string/pref_use_beta_channel_name"
+            app:summary="@string/pref_use_beta_channel_desc"
+            app:icon="@drawable/ic_use_beta_channel"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="show_carrier_builds"
+            app:defaultValue="false"
+            app:title="@string/pref_show_carrier_builds_name"
+            app:summary="@string/pref_show_carrier_builds_desc"
+            app:icon="@drawable/ic_show_carrier_builds"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="skip_postinstall"
+            app:defaultValue="false"
+            app:title="@string/pref_skip_postinstall_name"
+            app:summary="@string/pref_skip_postinstall_desc"
+            app:icon="@drawable/ic_skip_postinstall"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="automatic_switch_slot"
+            app:defaultValue="true"
+            app:title="@string/pref_automatic_switch_slot_name"
+            app:summary="@string/pref_automatic_switch_slot_desc"
+            app:icon="@drawable/ic_automatic_switch_slot"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="automatic_reboot"
+            app:dependency="automatic_switch_slot"
+            app:defaultValue="false"
+            app:title="@string/pref_automatic_reboot_name"
+            app:summary="@string/pref_automatic_reboot_desc"
+            app:icon="@drawable/ic_automatic_reboot"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="magisk_patch"
+            app:defaultValue="true"
+            app:title="@string/pref_magisk_patch_name"
+            app:summary="@string/pref_magisk_patch_desc"
+            app:icon="@drawable/ic_magisk_patch"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="vbmeta_patch"
+            app:title="@string/pref_vbmeta_patch_name"
+            app:summary="@string/pref_vbmeta_patch_desc"
+            app:icon="@drawable/ic_vbmeta_patch"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="verity_only"
+            app:dependency="vbmeta_patch"
+            app:title="@string/pref_verity_only_name"
+            app:summary="@string/pref_verity_only_desc"
+            app:icon="@drawable/ic_verity_only"
+            app:iconSpaceReserved="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:key="debug"
+        app:title="@string/pref_header_debug"
+        app:iconSpaceReserved="false">
+
+        <Preference
+            app:key="open_log_dir"
+            app:persistent="false"
+            app:title="@string/pref_open_log_dir_name"
+            app:summary="@string/pref_open_log_dir_desc"
+            app:icon="@drawable/ic_open_log_dir"
+            app:iconSpaceReserved="true" />
+
+        <Preference
+            app:key="create_support_file"
+            app:persistent="false"
+            app:title="@string/pref_create_support_file_name"
+            app:summary="@string/pref_create_support_file_desc"
+            app:icon="@drawable/ic_create_support_file"
+            app:iconSpaceReserved="true" />
+
+        <SwitchPreferenceCompat
+            app:key="allow_reinstall"
+            app:defaultValue="false"
+            app:title="@string/pref_allow_reinstall_name"
+            app:summary="@string/pref_allow_reinstall_desc"
+            app:icon="@drawable/ic_allow_reinstall"
+            app:iconSpaceReserved="true" />
+
+
+    </PreferenceCategory>
+
+    <PreferenceCategory
+        app:title="@string/pref_header_about"
+        app:iconSpaceReserved="false">
+
+        <Preference
+            app:key="version"
+            app:persistent="false"
+            app:title="@string/pref_version_name"
+            app:icon="@drawable/ic_version"
+            app:iconSpaceReserved="true" />
+    </PreferenceCategory>
+</PreferenceScreen>

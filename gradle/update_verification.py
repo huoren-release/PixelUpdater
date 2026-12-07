@@ -61,10 +61,8 @@ def main():
                 './gradlew' + ('.bat' if os.name == 'nt' else ''),
                 '--write-verification-metadata', 'sha512',
                 '--no-daemon',
-                'build',
-                'zipDebug',
-                # Requires signing.
-                '-x', 'assembleRelease',
+                'assembleRelease',
+                'zipRelease',
             ],
             env=env,
             cwd=root_dir,

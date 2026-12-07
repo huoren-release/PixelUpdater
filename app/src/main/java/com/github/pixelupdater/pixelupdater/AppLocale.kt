@@ -9,14 +9,17 @@ package com.github.pixelupdater.pixelupdater
 import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.LocaleList
 import android.util.Log
 import java.util.Locale
 
 /**
- * Per-app language handling. The app ships with en, ru, uk and zh-rCN, but the
- * system's per-app language picker is not available on every build (and not on
- * every device), so the language is chosen in-app instead.
+ * Per-app language handling. The app ships with en, ru, uk and zh-rCN. The
+ * system's own per-app locale API is not honoured for this app (it is installed
+ * as a privileged system app, where `LocaleManager.setApplicationLocales()`
+ * silently does nothing), so the language is forced by overriding the resources
+ * of every context instead.
  */
 object AppLocale {
     const val SYSTEM = "system"
@@ -28,13 +31,41 @@ object AppLocale {
     fun sanitize(value: String?): String =
         if (value != null && value in SUPPORTED) value else DEFAULT
 
+    /**
+     * Maps any locale to the closest one the app actually ships resources for.
+     *
+     * Only `zh-rCN` exists for Chinese, so `zh-SG`, `zh-HK` or `zh-TW` would
+     * otherwise fall through to the default (English) resources. Traditional
+     * Chinese users getting Simplified Chinese is far better than English.
+     */
+    private fun supportedFor(locale: Locale): String? = when (locale.language) {
+        "zh" -> "zh-CN"
+        "en" -> "en"
+        "ru" -> "ru"
+        "uk" -> "uk"
+        else -> null
+    }
+
+    /** The app locale that best matches the current system language list. */
+    fun resolveSystem(context: Context): String? {
+        val locales = context.resources.configuration.locales
+
+        for (i in 0 until locales.size()) {
+            supportedFor(locales[i])?.let { return it }
+        }
+
+        return null
+    }
+
     private fun localesFor(value: String): LocaleList =
         if (value == SYSTEM) LocaleList.getEmptyLocaleList()
         else LocaleList.forLanguageTags(value)
 
     /**
-     * Applies the language override. Setting the same value again is a no-op so
-     * this is safe to call on every process start.
+     * Best-effort registration with the framework's per-app locale API, so that
+     * the system language picker (where it exists) shows the same value. This is
+     * a no-op where the API is not honoured; [wrap] is what actually changes the
+     * language.
      */
     fun apply(context: Context, value: String) {
         val manager = context.getSystemService(LocaleManager::class.java) ?: return
@@ -65,24 +96,31 @@ object AppLocale {
     /**
      * Returns a base context whose resources use the selected language.
      *
-     * The framework's per-app locale API is not reliable for an app that is
-     * installed as a privileged system app (it fails silently), so the language
-     * is forced by overriding the context's configuration instead. Call this
-     * from `attachBaseContext()` of the Application and every Activity.
+     * Call this from `attachBaseContext()` of the Application and every Activity.
+     *
+     * The night mode in the copied configuration is taken from the **live**
+     * system configuration instead of from `base`: a base context can outlive a
+     * system light/dark switch (the application context is created once per
+     * process), and baking its uiMode into the override makes the app keep
+     * rendering the old scheme - losing its dynamic colours - when the user
+     * switches theme while the app is alive.
      */
     fun wrap(base: Context): Context {
-        val value = sanitize(Preferences(base).language)
+        val stored = sanitize(Preferences(base).language)
 
-        if (value == SYSTEM) {
-            return base
-        }
-
-        Log.i(TAG, "Overriding the context locale with '$value'")
+        // "Follow the system" still has to be resolved to a locale the app has
+        // resources for, otherwise a zh-SG system silently ends up in English.
+        val value = if (stored == SYSTEM) resolveSystem(base) ?: return base else stored
 
         return try {
             val configuration = Configuration(base.resources.configuration)
+            val nightMask = Configuration.UI_MODE_NIGHT_MASK
+            val liveNight = Resources.getSystem().configuration.uiMode and nightMask
+            configuration.uiMode = (configuration.uiMode and nightMask.inv()) or liveNight
+
             configuration.setLocale(Locale.forLanguageTag(value))
             configuration.setLocales(LocaleList.forLanguageTags(value))
+
             base.createConfigurationContext(configuration)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to override the context locale", e)

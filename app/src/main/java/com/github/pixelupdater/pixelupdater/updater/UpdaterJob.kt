@@ -61,9 +61,19 @@ class UpdaterJob: JobService() {
             UpdaterThread.Action.CHECK
         }
 
-        startForegroundService(UpdaterService.createStartIntent(
-            applicationContext, params.network, action, isPeriodic))
-        return false
+        return try {
+            startForegroundService(UpdaterService.createStartIntent(
+                applicationContext, params.network, action, isPeriodic))
+            false
+        } catch (e: Exception) {
+            // Android 12+ can refuse to start a foreground service from the
+            // background unless the app is inside the visibility grace window.
+            // Crashing out of onStartJob would drop the job silently, so hand it
+            // back to JobScheduler, which retries with its backoff policy.
+            Log.w(TAG, "Failed to start the update service, retrying later", e)
+            jobFinished(params, true)
+            false
+        }
     }
 
     override fun onStopJob(params: JobParameters): Boolean {
@@ -130,11 +140,22 @@ class UpdaterJob: JobService() {
 
             val oldJobInfo = jobScheduler.getPendingJob(jobInfo.id)
 
+            // The immediate job id is shared by every user-initiated action, so the requested
+            // action has to match too. Otherwise, tapping install while a check is still pending
+            // would be treated as "unchanged" and silently dropped.
+            val sameAction = if (jobInfo.id == ID_IMMEDIATE) {
+                oldJobInfo?.extras?.getInt(EXTRA_ACTION, -1) ==
+                    jobInfo.extras.getInt(EXTRA_ACTION, -1)
+            } else {
+                true
+            }
+
             // JobInfo.equals() is unreliable (and the comments in its implementation say so), so
             // just compare the fields that we set. We don't compare the extras because there's no
             // sane way to do so. That doesn't matter for our use case because this check is mostly
             // useful for the periodic job, which doesn't use extras.
             if (oldJobInfo != null &&
+                sameAction &&
                 areNetworkRequirementsSame(oldJobInfo, jobInfo) &&
                 oldJobInfo.isRequireBatteryNotLow == jobInfo.isRequireBatteryNotLow &&
                 oldJobInfo.isPersisted == jobInfo.isPersisted &&

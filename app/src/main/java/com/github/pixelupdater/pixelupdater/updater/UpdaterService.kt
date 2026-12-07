@@ -45,6 +45,7 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
     private var silenceForPeriodic = false
     private var progressState: ProgressState? = null
     private var prevResult: UpdaterThread.Result? = null
+    private var lastResultWasError = false
 
     override fun onCreate() {
         super.onCreate()
@@ -167,6 +168,12 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
                 intent, EXTRA_ACTION, UpdaterThread.Action::class.java)!!
             val silent = intent.getBooleanExtra(EXTRA_SILENT, false)
 
+            // A new install supersedes whatever the previous one reported; a
+            // check must not wipe the result the home page is showing.
+            if (action == UpdaterThread.Action.INSTALL) {
+                UpdaterState.installFinished(null)
+            }
+
             // Clear the preparing notification if it exists
             notificationManager.cancel(Notifications.ID_PREPARING)
 
@@ -225,6 +232,9 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
             updaterAction = action
             silenceForPeriodic = silent
 
+            // Mirror the job for the UI (same process).
+            UpdaterState.begin(action)
+
             Log.d(TAG, "More silent behavior for periodic job: $silenceForPeriodic")
         }
     }
@@ -241,6 +251,15 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
 
     @UiThread
     private fun threadExited() {
+        if (updaterAction == UpdaterThread.Action.CHECK && !lastResultWasError) {
+            // Remembers that a check has run, so the home page can tell
+            // "not checked yet" from "checked, nothing found".
+            prefs.lastCheckAt = System.currentTimeMillis()
+        }
+
+        UpdaterState.finish()
+        lastResultWasError = false
+
         updaterThread = null
         updaterAction = null
         silenceForPeriodic = false
@@ -565,6 +584,8 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
     override fun onUpdateResult(thread: UpdaterThread, result: UpdaterThread.Result) {
         handler.post {
             require(thread === updaterThread) { "Bad thread ($thread != $updaterThread)" }
+            lastResultWasError = result.isError
+            recordInstallOutcome(result)
             notifyAlert(result)
             threadExited()
         }
@@ -573,11 +594,77 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
     override fun onUpdateResults(thread: UpdaterThread, results: List<UpdaterThread.Result>) {
         handler.post {
             require(thread === updaterThread) { "Bad thread ($thread != $updaterThread)" }
+            lastResultWasError = results.any { it.isError }
             for (result in results) {
+                recordInstallOutcome(result)
                 notifyAlert(result)
             }
             notifySummary()
             threadExited()
+        }
+    }
+
+    /**
+     * Turns the thread's result into the short summary the home page shows:
+     * whether the OTA went through and whether Magisk reached the inactive slot.
+     */
+    private fun recordInstallOutcome(result: UpdaterThread.Result) {
+        val fromInstall = updaterAction == UpdaterThread.Action.INSTALL
+        val magiskEnabled = prefs.magiskPatch
+
+        when (result) {
+            UpdaterThread.UpdateSucceeded -> {
+                if (fromInstall) {
+                    UpdaterState.installFinished(
+                        UpdaterState.InstallOutcome(
+                            otaOk = true,
+                            magiskOk = if (magiskEnabled) true else null,
+                        )
+                    )
+                }
+            }
+            UpdaterThread.UpdateNeedReboot -> {
+                // The engine already holds a staged update; this is the result a
+                // later run reports for it.
+                UpdaterState.installFinished(
+                    UpdaterState.InstallOutcome(
+                        otaOk = true,
+                        magiskOk = if (magiskEnabled) true else null,
+                    )
+                )
+            }
+            is UpdaterThread.UpdatePatchFailed -> {
+                val magiskFailed = result.errorMsg.contains("Magisk", ignoreCase = true)
+                UpdaterState.installFinished(
+                    UpdaterState.InstallOutcome(
+                        otaOk = true,
+                        magiskOk = when {
+                            magiskFailed -> false
+                            magiskEnabled -> true
+                            else -> null
+                        },
+                        detail = if (magiskFailed) null else result.errorMsg,
+                    )
+                )
+            }
+            is UpdaterThread.UpdateFailed -> {
+                if (fromInstall) {
+                    UpdaterState.installFinished(
+                        UpdaterState.InstallOutcome(otaOk = false, detail = result.errorMsg)
+                    )
+                }
+            }
+            UpdaterThread.UpdateCancelled -> {
+                if (fromInstall) {
+                    UpdaterState.installFinished(null)
+                }
+            }
+            UpdaterThread.UpdateReverted -> {
+                // The staged update is gone, so the home page must stop saying it
+                // is installed and waiting for a reboot.
+                UpdaterState.installFinished(null)
+            }
+            else -> {}
         }
     }
 
@@ -590,6 +677,7 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
         handler.post {
             require(thread === updaterThread) { "Bad thread ($thread != $updaterThread)" }
             progressState = ProgressState(type, current, max)
+            UpdaterState.progress(type, current, max)
             updateForegroundNotification(true)
         }
     }
@@ -650,6 +738,18 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
             putExtra(EXTRA_ACTION, parcelableAction)
             putExtra(EXTRA_FAILURE_REASON, reason)
         }
+
+        /** Stops the install that is running, the same way the notification does. */
+        fun createCancelIntent(context: Context) =
+            Intent(context, UpdaterService::class.java).apply {
+                this.action = ACTION_CANCEL
+            }
+
+        /** Reboots into the freshly installed update, like the success notification. */
+        fun createRebootIntent(context: Context) =
+            Intent(context, UpdaterService::class.java).apply {
+                this.action = ACTION_REBOOT
+            }
 
         private fun createScheduleIntent(
             context: Context,

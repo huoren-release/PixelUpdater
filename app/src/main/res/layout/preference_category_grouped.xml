@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2015 The Android Open Source Project
+  SPDX-License-Identifier: Apache-2.0
+
+  Section title for a Material 3 grouped card. Unlike the stock layout it has no
+  top margin (the item decoration controls the gap) and it does not reserve icon
+  space. The 24dp start padding puts it 8dp inside the card's left edge, which is
+  where Pixel's Settings puts its section titles.
+-->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:paddingStart="24dp"
+    android:paddingEnd="16dp"
+    android:paddingTop="6dp"
+    android:paddingBottom="2dp"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@android:id/title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textAlignment="viewStart"
+        android:textColor="?attr/colorPrimary"
+        style="@style/PreferenceCategoryTitleTextStyle" />
+
+    <TextView
+        android:id="@android:id/summary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="10"
+        android:textAlignment="viewStart"
+        android:textColor="?android:attr/textColorSecondary"
+        style="@style/PreferenceSummaryTextStyle" />
+</LinearLayout>

@@ -59,6 +59,14 @@ jobs:
           java-version: 17
           cache: gradle
 
+      # The runner image ships an older platform/NDK than this project targets.
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;30.0.16248370"
+
       - name: Decode Keystore
         run: |
           echo -n "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > keystore.jks

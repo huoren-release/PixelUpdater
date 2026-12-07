@@ -12,6 +12,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import com.github.pixelupdater.pixelupdater.updater.UpdaterJob
+import com.github.pixelupdater.pixelupdater.updater.UpdaterState
 import com.google.android.material.color.DynamicColors
 import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.DelicateCoroutinesApi
@@ -27,14 +28,12 @@ class MainApplication : Application() {
         }
     }
 
-    override fun attachBaseContext(base: Context) {
-        // Force the selected interface language for every context, including
-        // the ones used to build notifications from the background services.
-        super.attachBaseContext(AppLocale.wrap(base))
-    }
-
     override fun onCreate() {
         super.onCreate()
+
+        // Anything the previous run stored (last check result, cached update) is
+        // older than this, so the home page opens on "not checked".
+        UpdaterState.sessionStartedAt = System.currentTimeMillis()
 
         val oldCrashHandler = Thread.getDefaultUncaughtExceptionHandler()
 
@@ -90,10 +89,11 @@ class MainApplication : Application() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
 
-        // Clean up jobs when app is being forcefully removed from memory
-        if (level == TRIM_MEMORY_COMPLETE || level == TRIM_MEMORY_MODERATE) {
-            cleanupScheduledJobs()
-        }
+        // Deliberately does nothing. Trimming memory (TRIM_MEMORY_MODERATE and
+        // above) happens routinely while the app sits in the background, and
+        // cancelling the jobs here silently stopped the periodic update check:
+        // the app only re-schedules them when its process starts again, which
+        // may not happen for days.
     }
 
     @OptIn(DelicateCoroutinesApi::class)

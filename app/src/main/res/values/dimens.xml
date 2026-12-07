@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    SPDX-FileCopyrightText: 2025 Pixel Updater contributors
+    SPDX-License-Identifier: GPL-3.0-only
+-->
+<resources>
+    <!-- Fixed top bar height (Material 3 small top app bar). -->
+    <dimen name="header_bar_height">64dp</dimen>
+
+    <!-- Height of the big-title row at the top of the list. The title sits at
+         its bottom, so the row height is also the scroll distance at which the
+         big title has just slid under the bar. -->
+    <dimen name="header_title_space">76dp</dimen>
+
+    <!-- Air above the big title inside the list. -->
+    <dimen name="header_list_top_padding">20dp</dimen>
+
+    <!-- Space between the big title's text and the first card of the list. -->
+    <dimen name="header_title_gap">14dp</dimen>
+
+    <!-- Extra scroll past the point where the big title has slid under the bar
+         before the collapse snaps. This is what makes the collapsed state show
+         exactly the same text-to-card distance as the expanded one: the small
+         title sits higher inside the bar than the big title sits below it. -->
+    <dimen name="header_collapsed_extra">16dp</dimen>
+
+    <!-- Scroll distance over which the small title fades in. It starts where the
+         big title has finished fading out and ends at the collapsed snap point. -->
+    <dimen name="header_appear_distance">24dp</dimen>
+</resources>

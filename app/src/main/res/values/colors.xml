@@ -6,11 +6,17 @@
 -->
 <resources>
 
-    <color name="logo_blue">#4184f4</color>
-    <color name="logo_red">#ea4335</color>
-    <color name="logo_yellow">#fbbc05</color>
-    <color name="logo_green">#34a853</color>
-    <color name="ic_launcher_background">#474347</color>
+    <!--
+        Launcher icon: white container behind the multicolour "P" with the blue
+        download badge, which is a bitmap in mipmap-*/ic_launcher_foreground.png.
+    -->
+    <color name="ic_launcher_background">#FFFFFF</color>
+
+    <!-- Download badge on the launcher icon. -->
+    <color name="ic_launcher_badge">#4285F4</color>
+    <color name="ic_launcher_badge_screen">#F2F7FD</color>
+    <color name="ic_launcher_badge_earpiece">#FFFFFF</color>
+
 
     <!--
         Window background and text colours are pinned per theme instead of being
@@ -23,10 +29,4 @@
     <color name="pu_text_primary">#1B1B1F</color>
     <color name="pu_text_secondary">#49454F</color>
     <color name="pu_text_error">#B3261E</color>
-    
-    <!-- Monochrome variants for adaptive icon -->
-    <color name="logo_mono_blue">#7D7D7D</color>
-    <color name="logo_mono_red">#737373</color>
-    <color name="logo_mono_yellow">#BABABA</color>
-    <color name="logo_mono_green">#7C7C7C</color>
 </resources>

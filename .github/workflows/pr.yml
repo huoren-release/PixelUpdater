@@ -63,6 +63,14 @@ jobs:
           java-version: 17
           cache: gradle
 
+      # The runner image ships an older platform/NDK than this project targets.
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install SDK packages
+        run: |
+          sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "ndk;30.0.16248370"
+
       - name: Generate debug keystore
         run: |
           keytool -genkey -v -keystore debug.keystore -storetype PKCS12 -storepass android -alias androiddebugkey \
