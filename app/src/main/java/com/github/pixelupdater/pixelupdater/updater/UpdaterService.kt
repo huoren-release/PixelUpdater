@@ -47,6 +47,11 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
     private var prevResult: UpdaterThread.Result? = null
     private var lastResultWasError = false
 
+    // A silent automatic check gets a second attempt before the user is told it failed;
+    // the flag is cleared whenever a new request comes in.
+    private var autoCheckRetried = false
+    private var lastStartIntent: Intent? = null
+
     override fun onCreate() {
         super.onCreate()
 
@@ -67,6 +72,8 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
                     // notification to be shown, even if stopService() is called before this method
                     // returns.
                     updateForegroundNotification(false)
+                    autoCheckRetried = false
+                    lastStartIntent = Intent(intent)
                     startUpdate(intent)
                 }
                 ACTION_FAIL -> {
@@ -433,7 +440,15 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
             is UpdaterThread.UpdateFailed -> {
                 channel = Notifications.CHANNEL_ID_FAILURE
                 onlyAlertOnce = false
-                titleResId = R.string.notification_update_failed
+                // A failed check is not a failed install, and a check the app ran on its own
+                // is reported with its own wording. The thread reports failures without an
+                // action, so fall back to whatever is running right now.
+                titleResId = when {
+                    (result.action ?: updaterAction) != UpdaterThread.Action.CHECK ->
+                        R.string.notification_update_failed
+                    silenceForPeriodic -> R.string.notification_auto_check_failed
+                    else -> R.string.notification_check_failed
+                }
                 message = result.errorMsg
                 showInstall = result.action == UpdaterThread.Action.INSTALL
                 showRetry = result.action == null
@@ -584,11 +599,52 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
     override fun onUpdateResult(thread: UpdaterThread, result: UpdaterThread.Result) {
         handler.post {
             require(thread === updaterThread) { "Bad thread ($thread != $updaterThread)" }
+
+            // A silent automatic check that fails is retried once before the user is told
+            // anything: a transient failure is far more likely than a real problem.
+            if (result is UpdaterThread.UpdateFailed && silenceForPeriodic &&
+                updaterAction == UpdaterThread.Action.CHECK && !autoCheckRetried) {
+                autoCheckRetried = true
+                Log.w(TAG, "Automatic check failed, retrying once: ${result.errorMsg}")
+                retrySilentCheck()
+                return@post
+            }
+
             lastResultWasError = result.isError
             recordInstallOutcome(result)
             notifyAlert(result)
             threadExited()
         }
+    }
+
+    /**
+     * Runs the check again with the intent that started it, after clearing the bookkeeping of
+     * the attempt that just failed. The silent flag travels with the intent, so the retry stays
+     * quiet as well.
+     */
+    @UiThread
+    private fun retrySilentCheck() {
+        val retryIntent = lastStartIntent?.let { Intent(it) }
+
+        if (retryIntent == null) {
+            Log.w(TAG, "No start intent available to retry the check with")
+            notifyAlert(UpdaterThread.UpdateFailed(""))
+            threadExited()
+            return
+        }
+
+        lastResultWasError = false
+        updaterThread = null
+        updaterAction = null
+        silenceForPeriodic = false
+        progressState = null
+
+        handler.postDelayed({
+            if (updaterThread == null) {
+                Log.d(TAG, "Retrying the automatic check")
+                startUpdate(retryIntent)
+            }
+        }, RETRY_DELAY_MS)
     }
 
     override fun onUpdateResults(thread: UpdaterThread, results: List<UpdaterThread.Result>) {
@@ -711,6 +767,9 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
         private const val EXTRA_TARGET = "target"
         private const val EXTRA_SILENT = "silent"
         private const val EXTRA_FAILURE_REASON = "failure_reason"
+
+        // Give a failed automatic check a moment before trying again.
+        private const val RETRY_DELAY_MS = 2000L
 
         fun createStartIntent(
             context: Context,

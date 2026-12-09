@@ -153,6 +153,8 @@
     <string name="notification_update_cancelled">OTA 更新进程已取消</string>
     <string name="notification_update_reverted">已成功还原 OTA 更新</string>
     <string name="notification_update_failed">OTA 更新安装失败</string>
+    <string name="notification_check_failed">检查更新失败</string>
+    <string name="notification_auto_check_failed">自动检查更新失败</string>
     <string name="notification_update_patch_failed">更新修补失败</string>
     <string name="notification_update_mismatch_title">配置不匹配</string>
     <string name="notification_update_mismatch_message">Magisk 和 Vbmeta 设置与当前系统不同。更改 Vbmeta 设置可能直接或间接导致数据清除。更改前请务必了解其影响。</string>

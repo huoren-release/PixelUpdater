@@ -154,6 +154,8 @@
     <string name="notification_update_cancelled">OTA update process was cancelled</string>
     <string name="notification_update_reverted">Successfully reverted OTA update</string>
     <string name="notification_update_failed">Failed to install OTA update</string>
+    <string name="notification_check_failed">Failed to check for updates</string>
+    <string name="notification_auto_check_failed">Automatic update check failed</string>
     <string name="notification_update_patch_failed">Failed to patch update</string>
     <string name="notification_update_mismatch_title">Configuration mismatch</string>
     <string name="notification_update_mismatch_message">Magisk and Vbmeta settings differ from booted system. Changing Vbmeta settings can directly or indirectly lead to a data wipe. Be sure to understand the implications before changing this setting.</string>

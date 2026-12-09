@@ -1707,6 +1707,13 @@ class UpdaterThread(
                     listener.onUpdateProgress(this, ProgressType.CHECK, 0, 0)
 
                     if (action == Action.CHECK) {
+                        // prefs.hasRoot is only refreshed by the settings screen, so verify it
+                        // before reading vbmeta; otherwise a revoked grant turns into a report
+                        // about a configuration mismatch instead of a missing root.
+                        if (prefs.hasRoot && !hasGrantedRoot()) {
+                            Log.w(TAG, "Root access is no longer granted; clearing the cached state")
+                            prefs.hasRoot = false
+                        }
                         if (prefs.mismatchAllowed) {
                             if (prefs.hasRoot) {
                                 val expectedFlags = prefs.lastVbmetaState.toByte()
@@ -2070,11 +2077,9 @@ class UpdaterThread(
         // Without MAGISKTMP, Magisk >= 27's install_magisk ends with run_migrations
         // -> copy_preinit_files, which fails with "Unable to find preinit dir" and
         // returns non-zero even when the boot image was flashed successfully.
-        private fun shellInit() : Boolean {
-            if (Shell.cmd("[ ! -z \$SLOT ]").exec().isSuccess) {
-                return true
-            }
-            return Shell.cmd(
+        private fun shellInit() : Boolean = try {
+            if (Shell.cmd("[ ! -z \$SLOT ]").exec().isSuccess) true
+            else Shell.cmd(
                 "cd $MAGISKBIN",
                 "export PATH=$MAGISKBIN:\$PATH",
                 ". ./util_functions.sh",
@@ -2082,6 +2087,21 @@ class UpdaterThread(
                 "get_flags",
                 "export MAGISKTMP=\$($MAGISKBIN/magisk --path 2>/dev/null)"
             ).exec().isSuccess
+        } catch (e: Exception) {
+            Log.e(TAG, "Root shell unavailable while initialising the Magisk environment", e)
+            false
+        }
+
+        /**
+         * Mirrors what the settings screen does before trusting its cached state: asking for a
+         * shell is what triggers the root prompt, and a revoked grant makes it fail.
+         */
+        private fun hasGrantedRoot(): Boolean = try {
+            Shell.getShell()
+            Shell.isAppGrantedRoot() == true
+        } catch (e: Exception) {
+            Log.w(TAG, "Root shell is not available", e)
+            false
         }
 
         fun getVbmetaFlags(active: Boolean? = false): Byte? {
@@ -2095,12 +2115,29 @@ class UpdaterThread(
                 return null
             }
             // https://android.googlesource.com/platform/external/avb/+/refs/tags/android-12.0.0_r12/libavb/avb_vbmeta_image.h#174
-            return Shell.cmd("dd if=$vbmeta bs=1 skip=123 count=1 status=none | xxd -p").exec().out.first().toByte()
+            // See hasMagic() for why a dead root shell has to be caught rather than null-checked.
+            // The byte is read as hex by xxd, so parse it as hex instead of as a decimal string.
+            return try {
+                Shell.cmd("dd if=$vbmeta bs=1 skip=123 count=1 status=none | xxd -p")
+                    .exec()?.out?.firstOrNull()?.trim()?.toIntOrNull(16)?.toByte()
+            } catch (e: Exception) {
+                Log.e(TAG, "Root shell unavailable while reading $vbmeta", e)
+                null
+            }
         }
 
         private fun hasMagic(vbmeta: File) : Boolean {
             // https://android.googlesource.com/platform/external/avb/+/refs/tags/android-12.0.0_r12/libavb/avb_vbmeta_image.h#126
-            val magicResult = Shell.cmd("dd if=$vbmeta bs=1 count=4 status=none").exec()
+            // libsu's exec() is annotated @NonNull, but it returns null when the command could not
+            // be written to the root shell (dead shell). R8 deletes any null comparison because of
+            // that annotation and hardens the call site with a getClass() check, so the only way to
+            // survive it is to catch the resulting exception.
+            val magicResult = try {
+                Shell.cmd("dd if=$vbmeta bs=1 count=4 status=none").exec()
+            } catch (e: Exception) {
+                Log.e(TAG, "Root shell unavailable while reading $vbmeta", e)
+                return false
+            }
             if (!magicResult.isSuccess || magicResult.out.isEmpty()) {
                 Log.e(TAG, "Failed to get magic from $vbmeta: ${magicResult.out}")
                 return false
