@@ -72,7 +72,7 @@ jobs:
               mv changelog.md changelog-old.md
             fi
             echo -e "### $DATE ${{ steps.get_version.outputs.version }}-release\n" > changelog.md
-            echo $RELEASE_BODY >> changelog.md
+            printf '%s\n' "$RELEASE_BODY" >> changelog.md
             if [ -f changelog-old.md ]; then
               echo >> changelog.md
               cat changelog-old.md >> changelog.md
