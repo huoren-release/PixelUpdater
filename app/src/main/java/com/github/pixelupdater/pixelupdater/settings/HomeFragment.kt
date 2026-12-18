@@ -711,6 +711,11 @@ class HomeFragment : Fragment() {
 
         if (Permissions.haveRequired(context)) {
             if (Notifications.areEnabled(context)) {
+                if (pendingAction == UpdaterThread.Action.INSTALL) {
+                    // The job only carries the action, so the version to install has
+                    // to be stored here; otherwise the thread cannot resolve it.
+                    UpdaterThread.cachedUpdateVersion(prefs)?.let { prefs.targetOta = it }
+                }
                 UpdaterJob.scheduleImmediate(context, pendingAction)
                 refreshSnackbar()
             } else {

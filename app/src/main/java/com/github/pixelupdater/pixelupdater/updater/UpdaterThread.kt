@@ -1749,6 +1749,7 @@ class UpdaterThread(
                             }
                         }
                         prefs.otaCache = ""
+                        prefs.targetOta = ""
                     }
 
                     val checkUpdateResult = checkForUpdates()
@@ -1773,7 +1774,13 @@ class UpdaterThread(
                         }
                     }
 
-                    val targetUpdate = checkUpdateResult.get(prefs.targetOta)
+                    // Every entry point has to name the update it wants: the home page
+                    // and the retry action go through UpdaterJob, which carries no
+                    // target, so an empty value falls back to the first entry.
+                    val wantedVersion = prefs.targetOta.ifEmpty {
+                        checkUpdateResult.firstOrNull()?.version ?: ""
+                    }
+                    val targetUpdate = checkUpdateResult.get(wantedVersion)
                     if (targetUpdate == null) {
                         listener.onUpdateResult(this, UpdateFailed("OTA is missing"))
                         return

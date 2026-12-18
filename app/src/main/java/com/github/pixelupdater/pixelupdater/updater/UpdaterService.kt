@@ -199,6 +199,11 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
             }
 
             if (action == UpdaterThread.Action.CHECK) {
+                // A failed install is superseded by the check the user just asked for;
+                // the success outcome stays so the reboot prompt is not lost.
+                if (UpdaterState.installOutcome.value?.otaOk == false) {
+                    UpdaterState.installFinished(null)
+                }
                 val pendingSwitchSlot = when (prevResult) {
                     is UpdaterThread.UpdateFailed -> (prevResult as UpdaterThread.UpdateFailed).action == UpdaterThread.Action.SWITCH_SLOT
                     is UpdaterThread.CheckSkipped -> (prevResult as UpdaterThread.CheckSkipped).action == UpdaterThread.Action.SWITCH_SLOT
@@ -273,6 +278,14 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
         progressState = null
         tryStop()
     }
+
+    /**
+     * Version an install/retry notification button should install. Those buttons
+     * go through the job scheduler, which carries no target, so the version has to
+     * be handed over explicitly.
+     */
+    private fun installTarget(): String? =
+        UpdaterThread.cachedUpdateVersion(prefs) ?: prefs.targetOta.ifEmpty { null }
 
     private fun createActionIntent(action: String): Intent =
         Intent(this, this::class.java).apply {
@@ -546,8 +559,7 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
         if (showInstall) {
             actionResIds.add(R.string.notification_action_install)
             if (result is UpdaterThread.UpdateFailed) {
-                // TODO: Forward target?
-                actionIntents.add(createScheduleIntent(this, UpdaterThread.Action.INSTALL))
+                actionIntents.add(createScheduleIntent(this, UpdaterThread.Action.INSTALL, installTarget()))
             } else {
                 actionIntents.add(createScheduleIntent(this, UpdaterThread.Action.INSTALL, message))
 
@@ -564,7 +576,8 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
             actionResIds.add(R.string.notification_action_retry)
             // Go through job scheduler because we might need a new network
             updaterAction?.let { action ->
-                actionIntents.add(createScheduleIntent(this, action))
+                val target = if (action == UpdaterThread.Action.INSTALL) installTarget() else null
+                actionIntents.add(createScheduleIntent(this, action, target))
             }
         }
         if (showReboot) {
