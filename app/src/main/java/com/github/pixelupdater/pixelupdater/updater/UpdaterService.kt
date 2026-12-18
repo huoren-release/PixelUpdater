@@ -440,6 +440,11 @@ class UpdaterService : Service(), UpdaterThread.UpdaterThreadListener {
                 showRevert = false
             }
             UpdaterThread.UpdateCancelled -> {
+                if (updaterAction == UpdaterThread.Action.CHECK) {
+                    // Cancelling a check leaves nothing to report.
+                    notifications.dismissNotifications()
+                    return
+                }
                 channel = Notifications.CHANNEL_ID_FAILURE
                 onlyAlertOnce = false
                 titleResId = R.string.notification_update_cancelled

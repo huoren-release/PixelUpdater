@@ -116,6 +116,16 @@ class UpdaterThread(
     private val engineErrorCondition = engineErrorLock.newCondition()
     private var engineError = -1
 
+    /** Set by [cancel]; the blocking waits and the download paths look at it. */
+    @Volatile
+    private var cancelled = false
+
+    /** Connection the worker is reading right now; [cancel] closes it to unblock the read. */
+    @Volatile
+    private var activeConnection: HttpURLConnection? = null
+
+    private class CancelledException : Exception()
+
     private val engineCallback = object : IUpdateEngineCallback.Stub() {
         override fun onStatusUpdate(status: Int, percentage: Float) {
             val statusMsg = UpdateEngineStatus.toString(status)
@@ -176,7 +186,8 @@ class UpdaterThread(
     private fun waitForStatus(block: (Int) -> Boolean): Int {
         engineStatusLock.withLock {
             while (!block(engineStatus)) {
-                engineStatusCondition.await()
+                if (cancelled) throw CancelledException()
+                engineStatusCondition.awaitNanos(CANCEL_POLL_NS)
             }
             return engineStatus
         }
@@ -185,7 +196,8 @@ class UpdaterThread(
     private fun waitForError(block: (Int) -> Boolean): Int {
         engineErrorLock.withLock {
             while (!block(engineError)) {
-                engineErrorCondition.await()
+                if (cancelled) throw CancelledException()
+                engineErrorCondition.awaitNanos(CANCEL_POLL_NS)
             }
             return engineError
         }
@@ -196,9 +208,10 @@ class UpdaterThread(
         val deadline = System.nanoTime() + timeoutMs * 1_000_000
         engineStatusLock.withLock {
             while (!block(engineStatus)) {
+                if (cancelled) throw CancelledException()
                 val remaining = deadline - System.nanoTime()
                 if (remaining <= 0) break
-                engineStatusCondition.awaitNanos(remaining)
+                engineStatusCondition.awaitNanos(minOf(remaining, CANCEL_POLL_NS))
             }
             return engineStatus
         }
@@ -216,7 +229,23 @@ class UpdaterThread(
     }
 
     fun cancel() {
-        updateEngine.cancel()
+        cancelled = true
+
+        try {
+            activeConnection?.disconnect()
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to disconnect the active connection", e)
+        }
+
+        try {
+            updateEngine.cancel()
+        } catch (e: Exception) {
+            // update_engine refuses to cancel its housekeeping actions (for example
+            // CleanupPreviousUpdateAction, which merges the previous slot's snapshots after
+            // a reboot and must not be interrupted) with ServiceSpecificException. That is
+            // not a failure: [cancelled] already stops the work this thread controls.
+            Log.w(TAG, "update_engine refused cancel", e)
+        }
     }
 
     /**
@@ -304,10 +333,14 @@ class UpdaterThread(
      * Opens and connects to a URL with VPN fallback support
      */
     private fun openAndConnectWithVpnFallback(url: URL, headers: Map<String, String> = emptyMap()): HttpURLConnection {
+        if (cancelled) throw CancelledException()
+
         var connection = openUrlWithVpnFallback(url, headers)
+        activeConnection = connection
 
         try {
             connection.connect()
+            if (cancelled) throw CancelledException()
             return connection
         } catch (e: Exception) {
             // If connect fails due to VPN binding issue, try with default connection
@@ -324,7 +357,9 @@ class UpdaterThread(
                 for ((key, value) in headers) {
                     fallbackConnection.setRequestProperty(key, value)
                 }
+                activeConnection = fallbackConnection
                 fallbackConnection.connect()
+                if (cancelled) throw CancelledException()
                 return fallbackConnection
             } else {
                 throw e
@@ -340,11 +375,26 @@ class UpdaterThread(
         return openUrlWithVpnFallback(url, headers)
     }
 
+    /**
+     * Sleeps in short slices so a cancel takes effect right away instead of after the
+     * whole backoff.
+     */
+    private fun sleepCancellable(ms: Long) {
+        val deadline = System.currentTimeMillis() + ms
+        while (true) {
+            if (cancelled) throw CancelledException()
+            val remaining = deadline - System.currentTimeMillis()
+            if (remaining <= 0) return
+            sleep(minOf(remaining, CANCEL_POLL_NS / 1_000_000))
+        }
+    }
+
     private fun openUrlWithRetry(url: URL, maxRetries: Int, initialBackoffMs: Long): HttpURLConnection {
         var retryCount = 0
         var backoffMs = initialBackoffMs
 
         while (true) {
+            if (cancelled) throw CancelledException()
             try {
                 val c = openAndConnectWithVpnFallback(url)
 
@@ -361,7 +411,7 @@ class UpdaterThread(
                     val sleepTime = retryAfter?.times(1000) ?: backoffMs
 
                     Log.i(TAG, "Rate limited (429). Retrying after ${sleepTime}ms (attempt ${retryCount + 1}/$maxRetries)")
-                    sleep(sleepTime)
+                    sleepCancellable(sleepTime)
 
                     // Increase backoff for next attempt (exponential with jitter)
                     backoffMs = (backoffMs * BACKOFF_MULTIPLIER).toLong().coerceAtMost(MAX_BACKOFF_MS)
@@ -375,13 +425,14 @@ class UpdaterThread(
 
                 return c
             } catch (e: IOException) {
+                if (cancelled) throw CancelledException()
                 if (retryCount >= maxRetries) {
                     Log.w(TAG, "Exceeded maximum retry attempts ($maxRetries) due to error", e)
                     throw e
                 }
 
                 Log.i(TAG, "Connection error, retrying (attempt ${retryCount + 1}/$maxRetries)", e)
-                sleep(backoffMs)
+                sleepCancellable(backoffMs)
 
                 // Increase backoff for next attempt
                 backoffMs = (backoffMs * BACKOFF_MULTIPLIER).toLong().coerceAtMost(MAX_BACKOFF_MS)
@@ -485,10 +536,12 @@ class UpdaterThread(
                         // 3. Stream specific OTA page to extract the zip link for this device
                         results.addAll(streamSpecificOtaPage(otaUrl))
                     } catch (e: Exception) {
+                        if (cancelled) throw CancelledException()
                         Log.e(TAG, "Failed to stream OTA page: $otaUrl", e)
                     }
                 }
             } catch (e: Exception) {
+                if (cancelled) throw CancelledException()
                 Log.e(TAG, "Failed to process path $path", e)
             }
         }
@@ -508,6 +561,7 @@ class UpdaterThread(
             connection.inputStream.bufferedReader().use { reader ->
                 var line = reader.readLine()
                 while (line != null) {
+                    if (cancelled) throw CancelledException()
                     val match = VERSION_PATH_REGEX.find(line)
                     if (match != null) {
                         val versionString = match.groupValues[1]
@@ -525,6 +579,7 @@ class UpdaterThread(
                 }
             }
         } catch (e: Exception) {
+            if (cancelled) throw CancelledException()
             Log.w(TAG, "Stream scan warning: ${e.message}")
         }
         return foundPaths.toList()
@@ -563,6 +618,7 @@ class UpdaterThread(
                 }
             }
         } catch (e: Exception) {
+            if (cancelled) throw CancelledException()
             Log.w(TAG, "Failed to scan version page $path: ${e.message}")
         }
         return foundLinks.toList()
@@ -580,6 +636,7 @@ class UpdaterThread(
         try {
             connection.inputStream.bufferedReader().use { reader ->
                 var line = reader.readLine()
+                if (cancelled) throw CancelledException()
                 var insideTargetRegion = false
                 val htmlChunk = StringBuilder()
                 var linesCaptured = 0
@@ -655,6 +712,7 @@ class UpdaterThread(
                 }
             }
         } catch (e: Exception) {
+            if (cancelled) throw CancelledException()
             Log.e(TAG, "Hybrid scraping failed for $url: ${e.message}")
         }
 
@@ -665,12 +723,14 @@ class UpdaterThread(
      */
     private fun downloadOtaContentLength(downloadInfo: DownloadInfo): Long {
         val connection = openUrlWithVpnFallback(downloadInfo.url)
+        activeConnection = connection
         @Suppress("UsePropertyAccessSyntax")
         connection.requestMethod = "HEAD"
 
         // Connect with VPN fallback
         try {
             connection.connect()
+            if (cancelled) throw CancelledException()
         } catch (e: Exception) {
             if (e.message?.contains("EPERM") == true || e.message?.contains("Operation not permitted") == true) {
                 Log.w(TAG, "HEAD request failed due to VPN, retrying with default connection", e)
@@ -683,7 +743,9 @@ class UpdaterThread(
                 }
                 @Suppress("UsePropertyAccessSyntax")
                 fallbackConnection.requestMethod = "HEAD"
+                activeConnection = fallbackConnection
                 fallbackConnection.connect()
+                if (cancelled) throw CancelledException()
 
                 if (fallbackConnection.responseCode / 100 != 2) {
                     throw IOException("Got ${fallbackConnection.responseCode} (${fallbackConnection.responseMessage}) for ${downloadInfo.url}")
@@ -933,6 +995,7 @@ class UpdaterThread(
             throw IOException("Expected $EOCD_OFFSET bytes, but Content-Length is ${connection.contentLengthLong}")
         }
 
+        if (cancelled) throw CancelledException()
         val responseBody = connection.inputStream.readBytes()
         val eocdHeader = byteArrayOf(0x50, 0x4b, 0x05, 0x06)
         var eocdIndex = -1
@@ -1048,6 +1111,7 @@ class UpdaterThread(
             var downloaded = 0L
 
             while (downloaded < pf.size) {
+                if (cancelled) throw CancelledException()
                 val toRead = java.lang.Long.min(buf.size.toLong(), pf.size - downloaded).toInt()
                 val n = input.read(buf, 0, toRead)
                 if (n <= 0) {
@@ -1121,6 +1185,7 @@ class UpdaterThread(
             var downloaded = 0L
 
             while (downloaded < pf.size) {
+                if (cancelled) throw CancelledException()
                 val toRead = java.lang.Long.min(buf.size.toLong(), pf.size - downloaded).toInt()
                 val n = input.read(buf, 0, toRead)
                 if (n <= 0) {
@@ -1169,6 +1234,7 @@ class UpdaterThread(
             var downloaded = 0L
 
             while (downloaded < pf.size) {
+                if (cancelled) throw CancelledException()
                 val toRead = java.lang.Long.min(buf.size.toLong(), pf.size - downloaded).toInt()
                 val n = input.read(buf, 0, toRead)
                 if (n <= 0) {
@@ -1315,6 +1381,7 @@ class UpdaterThread(
                     downloadOtaPage()
                 }
             } catch (e: Exception) {
+                if (cancelled) throw CancelledException()
                 Log.e(TAG, "Update check failed", e)
                 throw IOException("Failed to download update info", e)
             }
@@ -1340,6 +1407,7 @@ class UpdaterThread(
                     cd,
                 ))
             } catch (e: Exception) {
+                if (cancelled) throw CancelledException()
                 Log.e(TAG, "Failed to process metadata for ${ota.version}, skipping.", e)
                 continue // Skip broken links instead of crashing the whole check
             }
@@ -1816,6 +1884,12 @@ class UpdaterThread(
 
                     val checkUpdateResult = checkForUpdates()
 
+                    if (cancelled) {
+                        Log.i(TAG, "Cancelled")
+                        listener.onUpdateResult(this, UpdateCancelled)
+                        return
+                    }
+
                     if (checkUpdateResult.isEmpty()) {
                         // Update not needed
                         listener.onUpdateResult(this, UpdateUnnecessary)
@@ -1901,6 +1975,9 @@ class UpdaterThread(
                     else -> throw Exception(errorStr)
                 }
             }
+        } catch (e: CancelledException) {
+            Log.i(TAG, "Cancelled")
+            listener.onUpdateResult(this, UpdateCancelled)
         } catch (e: Exception) {
             Log.e(TAG, "Failed to install update", e)
             listener.onUpdateResult(this, UpdateFailed(e.toSingleLineString()))
@@ -2056,6 +2133,9 @@ class UpdaterThread(
 
         /** How long an install waits for update_engine to finish housekeeping (snapshot merge). */
         private const val ENGINE_SETTLE_TIMEOUT_MS = 120_000L
+
+        /** How often a blocked wait wakes up to notice a cancel request. */
+        private const val CANCEL_POLL_NS = 200_000_000L
 
         /**
          * Status of update_engine right now, or `null` when the service cannot
