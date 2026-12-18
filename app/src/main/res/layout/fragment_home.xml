@@ -97,14 +97,21 @@
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="?attr/colorOnSurfaceVariant" />
 
-                    <!-- Starts at the text column, like the text above it. -->
+                    <!-- Starts at the text column, like the text above it. The wave
+                         is switched on for determinate runs in refreshStatus(); the
+                         stop indicator dot is turned off. -->
                     <com.google.android.material.progressindicator.LinearProgressIndicator
+                        style="@style/Widget.Material3Expressive.LinearProgressIndicator.Wavy"
                         android:id="@+id/status_progress"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:visibility="gone"
-                        app:trackCornerRadius="2dp" />
+                        app:trackCornerRadius="2dp"
+                        app:trackStopIndicatorSize="0dp"
+                        app:wavelength="40dp"
+                        app:waveAmplitude="0dp"
+                        app:waveSpeed="40dp" />
                 </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton

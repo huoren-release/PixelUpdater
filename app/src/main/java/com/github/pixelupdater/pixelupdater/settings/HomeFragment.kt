@@ -44,6 +44,7 @@ import com.github.pixelupdater.pixelupdater.updater.UpdaterThread
 import com.github.pixelupdater.pixelupdater.view.HeaderController
 import com.github.pixelupdater.pixelupdater.wrapper.SystemPropertiesProxy
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.shape.ShapeAppearanceModel
@@ -391,6 +392,22 @@ class HomeFragment : Fragment() {
         }
     }
 
+    /**
+     * Material's wavy linear indicator: the wave is a spec field, not a style-only
+     * switch. Determinate runs get the wave; indeterminate ones stay flat.
+     * [LinearProgressIndicator.setWaveSpeed] also starts/stops the phase animator.
+     */
+    private fun applyWave(progress: LinearProgressIndicator, wavy: Boolean) {
+        val density = resources.displayMetrics.density
+        if (wavy) {
+            progress.waveAmplitude = (WAVE_AMPLITUDE_DP * density).toInt()
+            progress.waveSpeed = (WAVE_SPEED_DP * density).toInt()
+        } else {
+            progress.waveSpeed = 0
+            progress.waveAmplitude = 0
+        }
+    }
+
     private fun refreshStatus() {
         val running = UpdaterState.running.value
 
@@ -417,9 +434,12 @@ class HomeFragment : Fragment() {
             progress.visibility = View.VISIBLE
             if (running.max > 0) {
                 progress.isIndeterminate = false
+                // A run with a known total shows the wavy "worm" for the done part.
+                applyWave(progress, wavy = true)
                 progress.max = running.max
                 progress.setProgressCompat(running.current, true)
             } else {
+                applyWave(progress, wavy = false)
                 progress.isIndeterminate = true
             }
 
@@ -779,5 +799,7 @@ class HomeFragment : Fragment() {
 
         private const val SNAP_DELAY_MS = 120L
         private const val DISABLED_ALPHA = 0.38f
+        private const val WAVE_AMPLITUDE_DP = 3f
+        private const val WAVE_SPEED_DP = 40f
     }
 }
