@@ -159,6 +159,17 @@ class HomeFragment : Fragment() {
                 listener()
             }
         }
+
+        /**
+         * Greys the row out and stops it from firing: the service ignores a new
+         * request while a thread is already running, so a tap would do nothing.
+         */
+        fun setEnabled(enabled: Boolean) {
+            card.isEnabled = enabled
+            card.isClickable = enabled
+            binding.rowAction.isEnabled = enabled
+            card.alpha = if (enabled) 1f else DISABLED_ALPHA
+        }
     }
 
     override fun onCreateView(
@@ -382,6 +393,10 @@ class HomeFragment : Fragment() {
 
     private fun refreshStatus() {
         val running = UpdaterState.running.value
+
+        // Taps are dropped by the service while something is running (it only
+        // starts a thread when none is active), so grey the row out instead.
+        rowCheck.setEnabled(running == null)
 
         // Results from an earlier run are not shown: the page opens on "not
         // checked" and only reflects a check that happened since this process
@@ -707,6 +722,11 @@ class HomeFragment : Fragment() {
     }
 
     private fun performAction() {
+        // Matches the disabled check row: nothing can start while a run is active.
+        if (UpdaterState.running.value != null) {
+            return
+        }
+
         val context = requireContext()
 
         if (Permissions.haveRequired(context)) {
@@ -758,5 +778,6 @@ class HomeFragment : Fragment() {
     companion object {
 
         private const val SNAP_DELAY_MS = 120L
+        private const val DISABLED_ALPHA = 0.38f
     }
 }
