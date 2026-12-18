@@ -191,6 +191,30 @@ class UpdaterThread(
         }
     }
 
+    /** Like [waitForStatus], but gives up after [timeoutMs]; returns the last seen status. */
+    private fun awaitStatus(timeoutMs: Long, block: (Int) -> Boolean): Int {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000
+        engineStatusLock.withLock {
+            while (!block(engineStatus)) {
+                val remaining = deadline - System.nanoTime()
+                if (remaining <= 0) break
+                engineStatusCondition.awaitNanos(remaining)
+            }
+            return engineStatus
+        }
+    }
+
+    /**
+     * Forgets an engine completion reported for something we were not waiting for (the
+     * post-reboot snapshot merge reports onPayloadApplicationComplete() too), so the
+     * next [waitForError] only sees the result of the payload we are about to apply.
+     */
+    private fun resetEngineError() {
+        engineErrorLock.withLock {
+            engineError = -1
+        }
+    }
+
     fun cancel() {
         updateEngine.cancel()
     }
@@ -1381,6 +1405,7 @@ class UpdaterThread(
             }
 
             val enginePropertiesArray = engineProperties.map { "${it.key}=${it.value}" }.toTypedArray()
+            resetEngineError()
             if (localSrc != null) {
                 localSrc.openPfdForEngine().use { pfd ->
                     updateEngine.applyPayloadFd(
@@ -1419,6 +1444,7 @@ class UpdaterThread(
         val enginePropertiesArray = engineProperties.map { "${it.key}=${it.value}" }.toTypedArray()
         val localSrc = if (isLocal) openLocalOtaSource() else null
         try {
+            resetEngineError()
             if (localSrc != null) {
                 localSrc.openPfdForEngine().use { pfd ->
                     updateEngine.applyPayloadFd(
@@ -1658,9 +1684,45 @@ class UpdaterThread(
             listener.onUpdateProgress(this, ProgressType.INIT, 0, 0)
 
             Log.d(TAG, "Waiting for initial engine status")
-            val status = waitForStatus { it != -1 }
+            val initialStatus = waitForStatus { it != -1 }
+            Log.d(TAG, "Initial status: ${UpdateEngineStatus.toString(initialStatus)}")
+
+            var status = initialStatus
+            if (action != Action.REVERT && action != Action.NO_ROOT &&
+                status != UpdateEngineStatus.IDLE &&
+                status != UpdateEngineStatus.UPDATED_NEED_REBOOT &&
+                !UpdateEngineStatus.isUpdateInProgress(status)
+            ) {
+                // States like CLEANUP_PREVIOUS_UPDATE are housekeeping, not an update in
+                // flight: update_engine merges the previous slot's snapshots in the
+                // background after a reboot and that can take minutes, without ever
+                // producing an onPayloadApplicationComplete() for us. A check never talks
+                // to the engine, so it must not block on this; installs wait for the
+                // engine to settle first.
+                if (action == Action.CHECK) {
+                    Log.i(TAG, "Ignoring engine state ${UpdateEngineStatus.toString(status)} for a check")
+                    status = UpdateEngineStatus.IDLE
+                } else {
+                    Log.i(TAG, "Waiting for engine to leave ${UpdateEngineStatus.toString(status)}")
+                    status = awaitStatus(ENGINE_SETTLE_TIMEOUT_MS) {
+                        it == UpdateEngineStatus.IDLE ||
+                            it == UpdateEngineStatus.UPDATED_NEED_REBOOT ||
+                            UpdateEngineStatus.isUpdateInProgress(it)
+                    }
+                    Log.i(TAG, "Engine status after waiting: ${UpdateEngineStatus.toString(status)}")
+                    if (status != UpdateEngineStatus.IDLE &&
+                        status != UpdateEngineStatus.UPDATED_NEED_REBOOT &&
+                        !UpdateEngineStatus.isUpdateInProgress(status)
+                    ) {
+                        listener.onUpdateResult(
+                            this,
+                            UpdateFailed("Update engine is busy (${UpdateEngineStatus.toString(status)})"),
+                        )
+                        return
+                    }
+                }
+            }
             val statusStr = UpdateEngineStatus.toString(status)
-            Log.d(TAG, "Initial status: $statusStr")
 
             if (action == Action.REVERT) {
                 updateEngine.resetStatus()
@@ -1800,7 +1862,7 @@ class UpdaterThread(
                         }
                     }
                 } else {
-                    Log.w(TAG, "Monitoring existing update because engine is not idle")
+                    Log.w(TAG, "Monitoring update in progress (engine status: $statusStr)")
                 }
 
                 val error = waitForError { it != -1 }
@@ -1991,6 +2053,9 @@ class UpdaterThread(
 
     companion object {
         private val TAG = UpdaterThread::class.java.simpleName
+
+        /** How long an install waits for update_engine to finish housekeeping (snapshot merge). */
+        private const val ENGINE_SETTLE_TIMEOUT_MS = 120_000L
 
         /**
          * Status of update_engine right now, or `null` when the service cannot

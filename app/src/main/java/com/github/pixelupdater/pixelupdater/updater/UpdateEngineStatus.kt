@@ -6,7 +6,9 @@
 
 package com.github.pixelupdater.pixelupdater.updater
 
-/** Must match AOSP's system/update_engine/common/error_code.h. */
+/**
+ * Must match AOSP's system/update_engine/client_library/include/update_engine/update_status.h.
+ */
 @Suppress("MemberVisibilityCanBePrivate")
 object UpdateEngineStatus {
     const val IDLE = 0
@@ -19,6 +21,18 @@ object UpdateEngineStatus {
     const val REPORTING_ERROR_EVENT = 7
     const val ATTEMPTING_ROLLBACK = 8
     const val DISABLED = 9
+    const val NEED_PERMISSION_TO_UPDATE = 10
+    const val CLEANUP_PREVIOUS_UPDATE = 11
+
+    /**
+     * True only for the statuses the engine reports while it is actually applying a
+     * payload; those are the ones that end with an onPayloadApplicationComplete().
+     * Everything else (e.g. [CLEANUP_PREVIOUS_UPDATE], the post-reboot snapshot merge)
+     * is housekeeping and must not be mistaken for an update in flight.
+     */
+    @JvmStatic
+    fun isUpdateInProgress(status: Int): Boolean =
+        status == DOWNLOADING || status == VERIFYING || status == FINALIZING
 
     private val STRINGS = arrayOf(
         UpdateEngineStatus::IDLE.name,
@@ -31,10 +45,12 @@ object UpdateEngineStatus {
         UpdateEngineStatus::REPORTING_ERROR_EVENT.name,
         UpdateEngineStatus::ATTEMPTING_ROLLBACK.name,
         UpdateEngineStatus::DISABLED.name,
+        UpdateEngineStatus::NEED_PERMISSION_TO_UPDATE.name,
+        UpdateEngineStatus::CLEANUP_PREVIOUS_UPDATE.name,
     )
 
     init {
-        assert(STRINGS.size == DISABLED + 1)
+        assert(STRINGS.size == CLEANUP_PREVIOUS_UPDATE + 1)
     }
 
     @JvmStatic
